@@ -1,26 +1,89 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import * as fs from 'fs';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
 
+export function getGitExecutable(): string {
+  if (process.platform === 'win32') {
+    const candidates = [
+      'C:/Program Files/Git/cmd/git.exe',
+      'C:/Program Files/Git/bin/git.exe',
+      'C:/Program Files/Git/mingw64/bin/git.exe',
+      'C:\\Program Files\\Git\\cmd\\git.exe',
+      'C:\\Program Files\\Git\\bin\\git.exe'
+    ];
+    for (const c of candidates) {
+      if (fs.existsSync(c)) {
+        return c;
+      }
+    }
+  }
+  return 'git';
+}
+
+export class RobomateGitContentProvider implements vscode.TextDocumentContentProvider {
+  public static readonly scheme = 'robomate-git';
+
+  private _onDidChange = new vscode.EventEmitter<vscode.Uri>();
+  readonly onDidChange = this._onDidChange.event;
+
+  public refresh(uri: vscode.Uri): void {
+    this._onDidChange.fire(uri);
+  }
+
+  public async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+    if (uri.authority === 'empty') {
+      return '';
+    }
+
+    try {
+      const params = new URLSearchParams(uri.query);
+      const cwd = params.get('cwd');
+      const ref = params.get('ref') || 'HEAD';
+      // Normalize path to strip leading slash and convert backslashes
+      const filePath = uri.path.replace(/^\//, '').replace(/\\/g, '/');
+
+      if (!cwd || !filePath) {
+        return '';
+      }
+
+      const gitBin = getGitExecutable();
+
+      // First try git show <ref>:<filePath>
+      try {
+        const { stdout } = await execFileAsync(gitBin, ['show', `${ref}:${filePath}`], { cwd });
+        return stdout;
+      } catch {
+        // Fallback to git show HEAD:<filePath>
+        const { stdout } = await execFileAsync(gitBin, ['show', `HEAD:${filePath}`], { cwd });
+        return stdout;
+      }
+    } catch {
+      return '';
+    }
+  }
+}
+
 export class ChangedFileItem extends vscode.TreeItem {
   constructor(
     public readonly relativePath: string,
-    public readonly baseUri: vscode.Uri,
-    public readonly worktreeUri: vscode.Uri,
+    public readonly leftUri: vscode.Uri,
+    public readonly rightUri: vscode.Uri,
     public readonly statusCode: string
   ) {
     super(path.basename(relativePath), vscode.TreeItemCollapsibleState.None);
-    const dir = path.dirname(relativePath);
+    const dir = path.dirname(relativePath).replace(/\\/g, '/');
     this.description = `${statusCode} • ${dir === '.' ? '' : dir}`;
     this.tooltip = `${relativePath} [Status: ${statusCode}]`;
-    this.resourceUri = worktreeUri;
+    this.contextValue = 'changedFileItem';
+    this.resourceUri = rightUri;
 
     if (statusCode.startsWith('M')) {
       this.iconPath = new vscode.ThemeIcon('file-code', new vscode.ThemeColor('gitDecoration.modifiedResourceForeground'));
-    } else if (statusCode.startsWith('A')) {
+    } else if (statusCode.startsWith('A') || statusCode === '??') {
       this.iconPath = new vscode.ThemeIcon('diff-added', new vscode.ThemeColor('gitDecoration.addedResourceForeground'));
     } else if (statusCode.startsWith('D')) {
       this.iconPath = new vscode.ThemeIcon('diff-removed', new vscode.ThemeColor('gitDecoration.deletedResourceForeground'));
@@ -32,8 +95,8 @@ export class ChangedFileItem extends vscode.TreeItem {
       command: 'vscode.diff',
       title: 'Inspect Agent Diff',
       arguments: [
-        baseUri,
-        worktreeUri,
+        leftUri,
+        rightUri,
         `${path.basename(relativePath)} (Base ↔ Agent Worktree)`
       ]
     };
@@ -64,16 +127,18 @@ export class WorktreeDiffProvider implements vscode.TreeDataProvider<ChangedFile
   }
 
   public async getChildren(): Promise<ChangedFileItem[]> {
-    if (!this.worktreePath) {
+    if (!this.worktreePath || !fs.existsSync(this.worktreePath)) {
       return [];
     }
+
+    const gitBin = getGitExecutable();
 
     try {
       // First try git diff against baseBranch
       let diffOutput = '';
       try {
         const res = await execFileAsync(
-          'git',
+          gitBin,
           ['diff', '--name-status', this.baseBranch],
           { cwd: this.worktreePath }
         );
@@ -81,7 +146,7 @@ export class WorktreeDiffProvider implements vscode.TreeDataProvider<ChangedFile
       } catch {
         // Fall back to git status --porcelain
         const res = await execFileAsync(
-          'git',
+          gitBin,
           ['status', '--porcelain', '-u'],
           { cwd: this.worktreePath }
         );
@@ -97,16 +162,54 @@ export class WorktreeDiffProvider implements vscode.TreeDataProvider<ChangedFile
           continue;
         }
         const statusCode = parts[0];
-        const filePath = parts.slice(1).join(' ').trim();
-        const worktreeFile = vscode.Uri.file(path.join(this.worktreePath, filePath));
+        const rawFilePath = parts.slice(1).join(' ').trim();
+        const normFilePath = rawFilePath.replace(/\\/g, '/');
+        const localFsPath = path.join(this.worktreePath, normFilePath);
 
-        // Use git scheme for the base branch version or virtual document
-        const baseFile = worktreeFile.with({
-          scheme: 'git',
-          query: JSON.stringify({ path: worktreeFile.fsPath, ref: this.baseBranch })
-        });
+        let leftUri: vscode.Uri;
+        let rightUri: vscode.Uri;
 
-        items.push(new ChangedFileItem(filePath, baseFile, worktreeFile, statusCode));
+        if (statusCode.startsWith('A') || statusCode === '??') {
+          // Added: Left side is empty virtual doc, right side is actual file
+          leftUri = vscode.Uri.from({
+            scheme: RobomateGitContentProvider.scheme,
+            authority: 'empty',
+            path: `/${normFilePath}`
+          });
+          rightUri = vscode.Uri.file(localFsPath);
+        } else if (statusCode.startsWith('D')) {
+          // Deleted: Left side is git base, right side is empty virtual doc
+          const query = new URLSearchParams({
+            cwd: this.worktreePath,
+            ref: this.baseBranch
+          }).toString();
+          leftUri = vscode.Uri.from({
+            scheme: RobomateGitContentProvider.scheme,
+            authority: 'base',
+            path: `/${normFilePath}`,
+            query
+          });
+          rightUri = vscode.Uri.from({
+            scheme: RobomateGitContentProvider.scheme,
+            authority: 'empty',
+            path: `/${normFilePath}`
+          });
+        } else {
+          // Modified: Left side is git base, right side is actual file on disk
+          const query = new URLSearchParams({
+            cwd: this.worktreePath,
+            ref: this.baseBranch
+          }).toString();
+          leftUri = vscode.Uri.from({
+            scheme: RobomateGitContentProvider.scheme,
+            authority: 'base',
+            path: `/${normFilePath}`,
+            query
+          });
+          rightUri = vscode.Uri.file(localFsPath);
+        }
+
+        items.push(new ChangedFileItem(normFilePath, leftUri, rightUri, statusCode));
       }
 
       return items;

@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import * as fs from 'fs';
 import { ActiveHubsTreeProvider, HubItem } from './activeHubsTree';
 import { TaskQueueTreeProvider } from './taskQueueTree';
-import { WorktreeDiffProvider } from './worktreeDiffTree';
+import { WorktreeDiffProvider, RobomateGitContentProvider } from './worktreeDiffTree';
 import { MissionControlViewProvider } from './missionControlView';
 import { SowLauncherPanel } from './sowLauncherPanel';
 import { EnterpriseForgeService } from './forgeService';
@@ -20,9 +21,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const taskQueueProvider = new TaskQueueTreeProvider(forgeService);
   const diffProvider = new WorktreeDiffProvider();
   const missionControlProvider = new MissionControlViewProvider(context.extensionUri);
+  const gitContentProvider = new RobomateGitContentProvider();
 
-  // 3. Register Views
+  // 3. Register Views & Content Providers
   context.subscriptions.push(
+    vscode.workspace.registerTextDocumentContentProvider(RobomateGitContentProvider.scheme, gitContentProvider),
     vscode.window.registerTreeDataProvider('robomate.activeHubs', activeHubsProvider),
     vscode.window.registerTreeDataProvider('robomate.taskQueue', taskQueueProvider),
     vscode.window.registerTreeDataProvider('robomate.changedFiles', diffProvider),
@@ -82,9 +85,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const possibleWorktrees = [
           path.join(path.dirname(checkoutDir), `${primary.endpoint.name}.robomate`, primary.endpoint.name, 'bob'),
           path.join(checkoutDir, '.robomate', primary.endpoint.name, 'bob'),
+          path.join(path.dirname(checkoutDir), `${primary.endpoint.name}.robomate`, 'bob'),
           checkoutDir
         ];
-        diffProvider.setTargetWorktree(possibleWorktrees[0], status.default_branch || 'HEAD', 'bob');
+        const targetWorktree = possibleWorktrees.find((p) => fs.existsSync(p)) || possibleWorktrees[0];
+        diffProvider.setTargetWorktree(targetWorktree, 'HEAD', 'bob');
       }
     } else {
       vscode.commands.executeCommand('setContext', 'robomate.hasActiveRun', false);
