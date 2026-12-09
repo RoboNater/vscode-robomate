@@ -7,14 +7,16 @@ import { WorktreeDiffProvider, RobomateGitContentProvider } from './worktreeDiff
 import { MissionControlViewProvider } from './missionControlView';
 import { SowLauncherPanel } from './sowLauncherPanel';
 import { EnterpriseForgeService } from './forgeService';
+import { CostTrackerService } from './costTracker';
 import { HubEndpoint, OperatorQuestion, RobomateHubClient, discoverLocalHubs } from './hubClient';
 
 let activeStreamingClient: RobomateHubClient | undefined;
 let statusBarItem: vscode.StatusBarItem;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  // 1. Enterprise Forge & PAT Service
+  // 1. Enterprise Forge & PAT Service + Cost Tracker
   const forgeService = new EnterpriseForgeService(context.secrets);
+  const costTracker = new CostTrackerService();
 
   // 2. Providers
   const activeHubsProvider = new ActiveHubsTreeProvider();
@@ -61,16 +63,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const runId = status?.workflow?.run_id || status?.run_id;
     const wfStatus = (status?.workflow?.status || 'idle').toUpperCase();
 
+    // Fetch token & credit summary for live status bar
+    const costSummary = await costTracker.fetchSummary(primary.client, runId);
+    const creditsStr = costSummary.totals?.total_credits
+      ? ` • ${costSummary.totals.total_credits.toFixed(1)} cr`
+      : '';
+
     if (wfStatus === 'ESCALATED' || questions.length > 0) {
-      statusBarItem.text = `$(warning) ${primary.endpoint.name || 'Hub'}: Escalated (${questions.length})`;
+      statusBarItem.text = `$(warning) ${primary.endpoint.name || 'Hub'}: Escalated (${questions.length})${creditsStr}`;
       statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
       statusBarItem.tooltip = `Escalation on ${primary.endpoint.name}: Question waiting for operator input. Click to inspect.`;
     } else if (wfStatus === 'ACTIVE') {
-      statusBarItem.text = `$(robot) ${primary.endpoint.name || 'Hub'}: Running`;
+      statusBarItem.text = `$(robot) ${primary.endpoint.name || 'Hub'}: Running${creditsStr}`;
       statusBarItem.backgroundColor = undefined;
-      statusBarItem.tooltip = `Workflow active on ${primary.endpoint.name} (${runId || ''})`;
+      statusBarItem.tooltip = `Workflow active on ${primary.endpoint.name} (${runId || ''}) - ${costTracker.formatStatusBarText(costSummary)}`;
     } else {
-      statusBarItem.text = `$(robot) ${primary.endpoint.name || 'Hub'}: ${wfStatus}`;
+      statusBarItem.text = `$(robot) ${primary.endpoint.name || 'Hub'}: ${wfStatus}${creditsStr}`;
       statusBarItem.backgroundColor = undefined;
       statusBarItem.tooltip = `Hub ${primary.endpoint.name} at ${primary.endpoint.url}`;
     }
@@ -256,6 +264,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       } catch (err: any) {
         vscode.window.showErrorMessage(`Failed to fetch report: ${err.message}`);
       }
+    }),
+
+    vscode.commands.registerCommand('robomate.exportMetrics', async (item?: any) => {
+      const client = activeStreamingClient;
+      if (!client) {
+        vscode.window.showInformationMessage('No active Robomate hub connected to export metrics from.');
+        return;
+      }
+      await costTracker.exportMetricsCsv(client);
     })
   );
 }

@@ -97,6 +97,11 @@
         "command": "robomate.showRunReport",
         "title": "Robomate: Show Operator Run Report",
         "icon": "$(output)"
+      },
+      {
+        "command": "robomate.exportMetrics",
+        "title": "Robomate: Export Run Metrics (CSV)",
+        "icon": "$(file-text)"
       }
     ],
     "menus": {
@@ -140,6 +145,11 @@
         },
         {
           "command": "robomate.showRunReport",
+          "when": "viewItem == hubItem",
+          "group": "inline"
+        },
+        {
+          "command": "robomate.exportMetrics",
           "when": "viewItem == hubItem",
           "group": "inline"
         }
@@ -237,6 +247,31 @@
           ],
           "default": "devcontainer",
           "description": "Default execution environment for agent test/build runs."
+        },
+        "robomate.tracking.dailyCreditLimit": {
+          "type": "number",
+          "default": 250,
+          "description": "Daily corporate credit allocation limit for AI agent runs."
+        },
+        "robomate.tracking.weeklyCreditLimit": {
+          "type": "number",
+          "default": 1200,
+          "description": "Weekly corporate credit allocation limit for AI agent runs."
+        },
+        "robomate.tracking.circuitBreakerFailureLimit": {
+          "type": "number",
+          "default": 3,
+          "description": "Consecutive tool failure limit before pausing agent bridge for operator guidance."
+        },
+        "robomate.tracking.circuitBreakerBudgetRatio": {
+          "type": "number",
+          "default": 1.5,
+          "description": "Mid-task budget threshold ratio (e.g. 1.5 = 150%) before pausing for operator approval."
+        },
+        "robomate.tracking.promptCachingDiscountEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply prompt caching discounts (cache_read at 90% discount) in credit calculations."
         }
       }
     }

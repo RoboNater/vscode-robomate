@@ -84,6 +84,10 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
           }
           break;
         }
+        case 'exportCsv': {
+          vscode.commands.executeCommand('robomate.exportMetrics');
+          break;
+        }
       }
     });
 
@@ -96,16 +100,18 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
     }
 
     try {
-      const [status, questionsRes] = await Promise.all([
+      const [status, questionsRes, tokenSummary] = await Promise.all([
         this.hubClient.getStatus().catch(() => null),
-        this.hubClient.getOpenQuestions().catch(() => ({ questions: [] as OperatorQuestion[] }))
+        this.hubClient.getOpenQuestions().catch(() => ({ questions: [] as OperatorQuestion[] })),
+        this.hubClient.rpc('hub.token_summary', {}).catch(() => null)
       ]);
 
       this.view.webview.postMessage({
         type: 'stateUpdate',
         endpoint: this.currentEndpoint,
         status,
-        questions: questionsRes?.questions || []
+        questions: questionsRes?.questions || [],
+        tokenSummary
       });
     } catch {
       // Hub might be offline
@@ -377,6 +383,14 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
           </div>
         </div>
 
+        <div class="cost-bar" id="costBar" style="display:none; background: rgba(0,0,0,0.18); border: 1px solid var(--vscode-panel-border, #333); border-radius: 4px; padding: 6px 12px; font-size: 11px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <div><strong>Allocation:</strong> <span id="creditReadout">0.0 / 250 cr (0%)</span></div>
+            <div style="color:var(--vscode-testing-iconPassed, #73c991);" id="cacheReadout">⚡ Prompt caching active</div>
+          </div>
+          <button id="exportCsvBtn" style="padding:2px 8px; font-size:11px;" title="Export run metrics to CSV">Export CSV</button>
+        </div>
+
         <div class="agent-deck" id="agentDeck">
           <span class="pill">Waiting for Hub telemetry...</span>
         </div>
@@ -420,6 +434,9 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
           document.getElementById('abandonBtn').addEventListener('click', () => {
             vscode.postMessage({ type: 'abandonRun', runId: currentRunId });
           });
+          document.getElementById('exportCsvBtn').addEventListener('click', () => {
+            vscode.postMessage({ type: 'exportCsv' });
+          });
 
           document.getElementById('submitBtn').addEventListener('click', () => {
             const checkedRadio = document.querySelector('input[name="operatorChoice"]:checked');
@@ -436,17 +453,35 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
           window.addEventListener('message', (event) => {
             const msg = event.data;
             if (msg.type === 'stateUpdate') {
-              renderStatus(msg.endpoint, msg.status, msg.questions);
+              renderStatus(msg.endpoint, msg.status, msg.questions, msg.tokenSummary);
             } else if (msg.type === 'timelineAppend') {
               appendRecords(msg.records);
             }
           });
 
-          function renderStatus(endpoint, status, questions) {
+          function renderStatus(endpoint, status, questions, tokenSummary) {
             const hubNameEl = document.getElementById('hubName');
             const hubStateEl = document.getElementById('hubState');
             const runIdEl = document.getElementById('runId');
             const abandonBtn = document.getElementById('abandonBtn');
+            const costBar = document.getElementById('costBar');
+            const creditReadout = document.getElementById('creditReadout');
+            const cacheReadout = document.getElementById('cacheReadout');
+
+            if (tokenSummary && tokenSummary.totals) {
+              const totals = tokenSummary.totals;
+              const credits = totals.total_credits || 0.0;
+              const cacheRead = totals.total_cache_read_tokens || 0;
+              creditReadout.textContent = credits.toFixed(2) + ' / 250 cr (' + Math.round((credits / 250) * 100) + '%)';
+              if (cacheRead > 0) {
+                cacheReadout.textContent = '⚡ ' + cacheRead.toLocaleString() + ' cached tokens (~90% savings)';
+              } else {
+                cacheReadout.textContent = '⚡ Prompt caching active';
+              }
+              costBar.style.display = 'flex';
+            } else {
+              costBar.style.display = 'none';
+            }
 
             const name = endpoint?.name || status?.name || 'Local Hub';
             const port = endpoint?.port || 8420;
