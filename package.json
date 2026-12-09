@@ -1,0 +1,257 @@
+{
+  "name": "vscode-robomate",
+  "displayName": "Robomate Mission Control",
+  "description": "Native visual mission control for Robomate multi-agent software engineering teams.",
+  "version": "0.1.0",
+  "publisher": "robomate",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Machine Learning",
+    "Programming Languages",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:robomate.activeHubs",
+    "onView:robomate.taskQueue",
+    "onView:robomate.missionControl",
+    "onCommand:robomate.openSettings",
+    "onCommand:robomate.openSowLauncher"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "robomate-sidebar",
+          "title": "Robomate",
+          "icon": "media/robomate-icon.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "robomate-panel",
+          "title": "Robomate Mission Control",
+          "icon": "$(robot)"
+        }
+      ]
+    },
+    "views": {
+      "robomate-sidebar": [
+        {
+          "id": "robomate.activeHubs",
+          "name": "Active Runs & Worktrees"
+        },
+        {
+          "id": "robomate.taskQueue",
+          "name": "Work Queue (Jira / Forge)"
+        },
+        {
+          "id": "robomate.changedFiles",
+          "name": "Agent Diffs (Bob / Charlie)",
+          "when": "robomate.hasActiveRun"
+        }
+      ],
+      "robomate-panel": [
+        {
+          "type": "webview",
+          "id": "robomate.missionControl",
+          "name": "Mission Control"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "robomate.refreshHubs",
+        "title": "Robomate: Refresh Hubs",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "robomate.openSettings",
+        "title": "Robomate: Open Settings",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "robomate.configureTokens",
+        "title": "Robomate: Configure Jira & Forge PATs",
+        "icon": "$(key)"
+      },
+      {
+        "command": "robomate.answerEscalation",
+        "title": "Robomate: Answer Operator Question",
+        "icon": "$(warning)"
+      },
+      {
+        "command": "robomate.openSowLauncher",
+        "title": "Robomate: Prepare Run (SOW)",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "robomate.abandonRun",
+        "title": "Robomate: Abandon Active Run",
+        "icon": "$(stop-circle)"
+      },
+      {
+        "command": "robomate.showRunReport",
+        "title": "Robomate: Show Operator Run Report",
+        "icon": "$(output)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "robomate.refreshHubs",
+          "when": "view == robomate.activeHubs",
+          "group": "navigation@1"
+        },
+        {
+          "command": "robomate.openSettings",
+          "when": "view == robomate.activeHubs",
+          "group": "navigation@2"
+        },
+        {
+          "command": "robomate.configureTokens",
+          "when": "view == robomate.activeHubs",
+          "group": "navigation@3"
+        },
+        {
+          "command": "robomate.openSowLauncher",
+          "when": "view == robomate.taskQueue",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "robomate.openSowLauncher",
+          "when": "view == robomate.taskQueue && viewItem == jiraIssue",
+          "group": "inline"
+        },
+        {
+          "command": "robomate.answerEscalation",
+          "when": "viewItem == questionItem",
+          "group": "inline"
+        },
+        {
+          "command": "robomate.abandonRun",
+          "when": "viewItem == hubItem",
+          "group": "inline"
+        },
+        {
+          "command": "robomate.showRunReport",
+          "when": "viewItem == hubItem",
+          "group": "inline"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Robomate",
+      "properties": {
+        "robomate.hub.portRangeStart": {
+          "type": "number",
+          "default": 8420,
+          "description": "Starting local port for discovering active Robomate hubs."
+        },
+        "robomate.agents.orchestrator.harness": {
+          "type": "string",
+          "enum": [
+            "codex",
+            "claude-code",
+            "opencode",
+            "antigravity",
+            "devin"
+          ],
+          "default": "codex",
+          "description": "Agent harness for Alice (Orchestrator)."
+        },
+        "robomate.agents.implementer.harness": {
+          "type": "string",
+          "enum": [
+            "codex",
+            "claude-code",
+            "opencode",
+            "antigravity",
+            "devin"
+          ],
+          "default": "codex",
+          "description": "Agent harness for Bob (Implementer)."
+        },
+        "robomate.agents.reviewer.harness": {
+          "type": "string",
+          "enum": [
+            "codex",
+            "claude-code",
+            "opencode",
+            "antigravity",
+            "devin"
+          ],
+          "default": "codex",
+          "description": "Agent harness for Charlie (Reviewer)."
+        },
+        "robomate.policy.enforceHeterogeneousReview": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require Reviewer (Charlie) to use a different model family than Implementer (Bob)."
+        },
+        "robomate.policy.mergeMethod": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "squash",
+            "rebase"
+          ],
+          "default": "merge",
+          "description": "Default Git merge strategy once gate checks pass."
+        },
+        "robomate.policy.allowNoCi": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow runs to proceed when upstream forge CI is not configured or optional."
+        },
+        "robomate.policy.maxReviewRounds": {
+          "type": "number",
+          "default": 3,
+          "description": "Maximum review feedback cycles between Implementer and Reviewer."
+        },
+        "robomate.integrations.jiraUrl": {
+          "type": "string",
+          "default": "https://lmco-jiradc.us.lmco.com:8443",
+          "description": "Jira Data Center base URL (store PAT securely via 'Robomate: Configure Jira & Forge PATs')."
+        },
+        "robomate.integrations.gitlabUrl": {
+          "type": "string",
+          "default": "https://gitlab.us.lmco.com",
+          "description": "GitLab instance base URL (store PAT securely via 'Robomate: Configure Jira & Forge PATs')."
+        },
+        "robomate.integrations.defaultProject": {
+          "type": "string",
+          "default": "RTR",
+          "description": "Default Jira project key for task queries (e.g. RTR)."
+        },
+        "robomate.execution.runtime": {
+          "type": "string",
+          "enum": [
+            "devcontainer",
+            "host"
+          ],
+          "default": "devcontainer",
+          "description": "Default execution environment for agent test/build runs."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "build": "node build.mjs",
+    "test": "node ./dist/test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.95.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}
