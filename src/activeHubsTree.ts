@@ -37,7 +37,16 @@ export class RunInfoItem extends vscode.TreeItem {
 
     const headline = status.workflow?.headline || 'No headline';
     this.description = status.workflow?.status || '';
-    this.tooltip = `${headline}\nForge: ${status.forge || 'unknown'}\nDefault Branch: ${status.default_branch || 'main'}`;
+    let tip = `${headline}\nForge: ${status.forge || 'unknown'}\nDefault Branch: ${status.default_branch || 'main'}`;
+    if (status.pr?.url) {
+      tip += `\nPR/MR: ${status.pr.url}`;
+      this.command = {
+        command: 'robomate.openInBrowser',
+        title: 'Open PR/MR in Browser',
+        arguments: [status.pr.url]
+      };
+    }
+    this.tooltip = tip;
     this.iconPath = new vscode.ThemeIcon('git-pull-request');
   }
 }

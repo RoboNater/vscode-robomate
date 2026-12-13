@@ -1,20 +1,26 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import { EnterpriseForgeService, JiraIssueSummary } from './forgeService';
+import { EnterpriseForgeService, ForgeIssueSummary, JiraIssueSummary } from './forgeService';
 
-export type TaskQueueTreeItem = CategoryItem | JiraTaskItem | StatementFileItem;
+export type TaskQueueTreeItem = CategoryItem | JiraTaskItem | ForgeTaskItem | StatementFileItem;
 
 export class CategoryItem extends vscode.TreeItem {
   constructor(
     public readonly labelText: string,
-    public readonly categoryType: 'jira' | 'drafts'
+    public readonly categoryType: 'jira' | 'gitlab' | 'github' | 'drafts'
   ) {
     super(labelText, vscode.TreeItemCollapsibleState.Expanded);
     this.contextValue = 'categoryItem';
-    this.iconPath = categoryType === 'jira'
-      ? new vscode.ThemeIcon('list-tree')
-      : new vscode.ThemeIcon('file-text');
+    if (categoryType === 'jira') {
+      this.iconPath = new vscode.ThemeIcon('list-tree');
+    } else if (categoryType === 'gitlab') {
+      this.iconPath = new vscode.ThemeIcon('git-pull-request');
+    } else if (categoryType === 'github') {
+      this.iconPath = new vscode.ThemeIcon('github');
+    } else {
+      this.iconPath = new vscode.ThemeIcon('file-text');
+    }
   }
 }
 
@@ -23,7 +29,8 @@ export class JiraTaskItem extends vscode.TreeItem {
     super(`[${issue.key}] ${issue.summary}`, vscode.TreeItemCollapsibleState.None);
     this.contextValue = 'jiraIssue';
     this.description = issue.status;
-    this.tooltip = `${issue.key}: ${issue.summary}\nPriority: ${issue.priority}\nStatus: ${issue.status}\nParent: ${issue.parentKey || 'none'}`;
+    const urlStr = issue.url ? `\nURL: ${issue.url}` : '';
+    this.tooltip = `${issue.key}: ${issue.summary}\nPriority: ${issue.priority}\nStatus: ${issue.status}\nParent: ${issue.parentKey || 'none'}${urlStr}`;
 
     if (issue.priority.toLowerCase() === 'high' || issue.priority.toLowerCase() === 'highest') {
       this.iconPath = new vscode.ThemeIcon('arrow-up', new vscode.ThemeColor('problemsWarningIcon.foreground'));
@@ -35,6 +42,33 @@ export class JiraTaskItem extends vscode.TreeItem {
       command: 'robomate.openSowLauncher',
       title: 'Prepare Run (SOW)',
       arguments: [issue]
+    };
+  }
+}
+
+export class ForgeTaskItem extends vscode.TreeItem {
+  constructor(public readonly issue: ForgeIssueSummary) {
+    super(`[${issue.key}] ${issue.title}`, vscode.TreeItemCollapsibleState.None);
+    this.contextValue = 'forgeIssue';
+    this.description = issue.status;
+    this.tooltip = `${issue.key}: ${issue.title}\nForge: ${issue.forge.toUpperCase()}\nStatus: ${issue.status}\nURL: ${issue.url}`;
+
+    if (issue.forge === 'github') {
+      this.iconPath = new vscode.ThemeIcon('github');
+    } else {
+      this.iconPath = new vscode.ThemeIcon('git-pull-request');
+    }
+
+    this.command = {
+      command: 'robomate.openSowLauncher',
+      title: 'Prepare Run (SOW)',
+      arguments: [{
+        key: issue.key,
+        summary: issue.title,
+        description: issue.description,
+        status: issue.status,
+        url: issue.url
+      }]
     };
   }
 }
@@ -60,7 +94,9 @@ export class TaskQueueTreeProvider implements vscode.TreeDataProvider<TaskQueueT
   private _onDidChangeTreeData = new vscode.EventEmitter<TaskQueueTreeItem | undefined | void>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 
-  private cachedIssues: JiraIssueSummary[] = [];
+  private cachedJiraIssues: JiraIssueSummary[] = [];
+  private cachedGitLabIssues: ForgeIssueSummary[] = [];
+  private cachedGitHubIssues: ForgeIssueSummary[] = [];
 
   constructor(private readonly forgeService: EnterpriseForgeService) {}
 
@@ -76,6 +112,8 @@ export class TaskQueueTreeProvider implements vscode.TreeDataProvider<TaskQueueT
     if (!element) {
       return [
         new CategoryItem('Assigned to Me (Jira DC)', 'jira'),
+        new CategoryItem('Assigned to Me (GitLab)', 'gitlab'),
+        new CategoryItem('Assigned to Me (GitHub)', 'github'),
         new CategoryItem('Statement Drafts (*-statement.md)', 'drafts')
       ];
     }
@@ -83,8 +121,26 @@ export class TaskQueueTreeProvider implements vscode.TreeDataProvider<TaskQueueT
     if (element instanceof CategoryItem) {
       if (element.categoryType === 'jira') {
         try {
-          this.cachedIssues = await this.forgeService.fetchAssignedJiraIssues();
-          return this.cachedIssues.map((issue) => new JiraTaskItem(issue));
+          this.cachedJiraIssues = await this.forgeService.fetchAssignedJiraIssues();
+          return this.cachedJiraIssues.map((issue) => new JiraTaskItem(issue));
+        } catch {
+          return [];
+        }
+      }
+
+      if (element.categoryType === 'gitlab') {
+        try {
+          this.cachedGitLabIssues = await this.forgeService.fetchAssignedGitLabIssues();
+          return this.cachedGitLabIssues.map((issue) => new ForgeTaskItem(issue));
+        } catch {
+          return [];
+        }
+      }
+
+      if (element.categoryType === 'github') {
+        try {
+          this.cachedGitHubIssues = await this.forgeService.fetchAssignedGitHubIssues();
+          return this.cachedGitHubIssues.map((issue) => new ForgeTaskItem(issue));
         } catch {
           return [];
         }

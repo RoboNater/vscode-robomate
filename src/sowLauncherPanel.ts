@@ -15,12 +15,12 @@ export class SowLauncherPanel {
   private readonly panel: vscode.WebviewPanel;
   private readonly extensionUri: vscode.Uri;
   private disposables: vscode.Disposable[] = [];
-  private taskData: Partial<JiraIssueSummary> & { filePath?: string };
+  private taskData: Partial<JiraIssueSummary> & { filePath?: string; url?: string };
   private envChecks: EnvironmentCheckResult[] = [];
 
   public static async createOrShow(
     extensionUri: vscode.Uri,
-    taskData: Partial<JiraIssueSummary> & { filePath?: string },
+    taskData: Partial<JiraIssueSummary> & { filePath?: string; url?: string },
     hubClient?: RobomateHubClient
   ): Promise<SowLauncherPanel> {
     const column = vscode.window.activeTextEditor
@@ -52,7 +52,7 @@ export class SowLauncherPanel {
   private constructor(
     panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
-    taskData: Partial<JiraIssueSummary> & { filePath?: string },
+    taskData: Partial<JiraIssueSummary> & { filePath?: string; url?: string },
     private hubClient?: RobomateHubClient
   ) {
     this.panel = panel;
@@ -66,6 +66,12 @@ export class SowLauncherPanel {
     this.panel.webview.onDidReceiveMessage(
       async (message) => {
         switch (message.type) {
+          case 'openInBrowser': {
+            if (message.url) {
+              await vscode.env.openExternal(vscode.Uri.parse(message.url));
+            }
+            break;
+          }
           case 'rescanEnv': {
             await this.scanEnvironment();
             break;
@@ -87,7 +93,7 @@ export class SowLauncherPanel {
     this.scanEnvironment();
   }
 
-  public updateTaskData(taskData: Partial<JiraIssueSummary> & { filePath?: string }): void {
+  public updateTaskData(taskData: Partial<JiraIssueSummary> & { filePath?: string; url?: string }): void {
     this.taskData = taskData;
     this.updateWebview();
     this.scanEnvironment();
@@ -217,6 +223,9 @@ export class SowLauncherPanel {
     const key = this.taskData.key || 'RTR-4739';
     const summary = this.taskData.summary || 'Cockpit Flood Light Mode Selection (BLUE/OFF/WHITE)';
     const parentKey = this.taskData.parentKey || 'RTR-4697';
+    const jiraConfig = vscode.workspace.getConfiguration('robomate.integrations');
+    const jiraBase = (jiraConfig.get<string>('jiraUrl') || 'https://lmco-jiradc.us.lmco.com:8443').replace(/\/$/, '');
+    const taskUrl = this.taskData.url || (/^[A-Z][A-Z0-9]+-\d+$/i.test(key) ? `${jiraBase}/browse/${encodeURIComponent(key)}` : '');
     const desc = this.taskData.description || [
       '- Three-position switch logic: BLUE <-> OFF <-> WHITE.',
       '- Power-aware behavior: output illumination active when is_powered == true.',
@@ -376,6 +385,7 @@ export class SowLauncherPanel {
         <div class="title-row">
           <h2><img src="${iconUri}" alt="Robomate" style="width:24px; height:24px; object-fit:contain;" /> Pre-Flight Run Launcher: <span id="issueKeyHeader">${key}</span></h2>
           <div style="display:flex; gap:8px;">
+            ${taskUrl ? `<button id="openBrowserBtn" title="Open task in external browser">🌐 Open in Browser ↗</button>` : ''}
             <button id="rescanBtn">↻ Re-scan Environment</button>
             <button id="saveTomlBtn">Save TOML Config</button>
           </div>
@@ -454,6 +464,13 @@ export class SowLauncherPanel {
         <script>
           const vscode = acquireVsCodeApi();
           let currentChecks = [];
+
+          const openBrowserBtn = document.getElementById('openBrowserBtn');
+          if (openBrowserBtn) {
+            openBrowserBtn.addEventListener('click', () => {
+              vscode.postMessage({ type: 'openInBrowser', url: '${taskUrl}' });
+            });
+          }
 
           document.getElementById('rescanBtn').addEventListener('click', () => {
             vscode.postMessage({ type: 'rescanEnv' });

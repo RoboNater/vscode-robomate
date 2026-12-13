@@ -89,6 +89,11 @@
         "icon": "$(rocket)"
       },
       {
+        "command": "robomate.openInBrowser",
+        "title": "Robomate: Open in Web Browser",
+        "icon": "$(link-external)"
+      },
+      {
         "command": "robomate.abandonRun",
         "title": "Robomate: Abandon Active Run",
         "icon": "$(stop-circle)"
@@ -129,9 +134,34 @@
       ],
       "view/item/context": [
         {
+          "command": "robomate.openInBrowser",
+          "when": "view == robomate.taskQueue && (viewItem == jiraIssue || viewItem == forgeIssue)",
+          "group": "inline@1"
+        },
+        {
+          "command": "robomate.openInBrowser",
+          "when": "view == robomate.taskQueue && (viewItem == jiraIssue || viewItem == forgeIssue)",
+          "group": "1_navigation@1"
+        },
+        {
           "command": "robomate.openSowLauncher",
-          "when": "view == robomate.taskQueue && viewItem == jiraIssue",
-          "group": "inline"
+          "when": "view == robomate.taskQueue && (viewItem == jiraIssue || viewItem == forgeIssue)",
+          "group": "inline@2"
+        },
+        {
+          "command": "robomate.openSowLauncher",
+          "when": "view == robomate.taskQueue && (viewItem == jiraIssue || viewItem == forgeIssue)",
+          "group": "1_navigation@2"
+        },
+        {
+          "command": "robomate.openInBrowser",
+          "when": "view == robomate.activeHubs && viewItem == runInfoItem",
+          "group": "inline@1"
+        },
+        {
+          "command": "robomate.openInBrowser",
+          "when": "view == robomate.activeHubs && viewItem == runInfoItem",
+          "group": "1_navigation@1"
         },
         {
           "command": "robomate.answerEscalation",
@@ -233,6 +263,11 @@
           "type": "string",
           "default": "https://gitlab.us.lmco.com",
           "description": "GitLab instance base URL (store PAT securely via 'Robomate: Configure Jira & Forge PATs')."
+        },
+        "robomate.integrations.githubUrl": {
+          "type": "string",
+          "default": "https://github.com",
+          "description": "GitHub instance base URL."
         },
         "robomate.integrations.defaultProject": {
           "type": "string",

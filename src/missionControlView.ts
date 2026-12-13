@@ -84,6 +84,12 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
           }
           break;
         }
+        case 'openInBrowser': {
+          if (msg.url) {
+            await vscode.env.openExternal(vscode.Uri.parse(msg.url));
+          }
+          break;
+        }
         case 'exportCsv': {
           vscode.commands.executeCommand('robomate.exportMetrics');
           break;
@@ -376,6 +382,7 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
             <span style="font-size:11px; color:var(--vscode-descriptionForeground);" id="runId"></span>
           </div>
           <div class="btn-group">
+            <button id="openPrBtn" class="primary" title="Open Pull/Merge Request in Web Browser" style="display:none;">PR / MR ↗</button>
             <button id="refreshBtn" title="Refresh state">Refresh</button>
             <button id="reportBtn" title="Show operator report">Report</button>
             <button id="settingsBtn" title="Robomate Settings">Settings</button>
@@ -499,6 +506,19 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
             } else {
               runIdEl.textContent = '';
               abandonBtn.style.display = 'none';
+            }
+
+            const prBtn = document.getElementById('openPrBtn');
+            const prUrl = status?.pr?.url;
+            if (prUrl) {
+              prBtn.style.display = 'inline-flex';
+              const forgeLabel = status?.forge === 'gitlab' ? 'GitLab MR ↗' : (status?.forge === 'github' ? 'GitHub PR ↗' : 'PR / MR ↗');
+              prBtn.textContent = forgeLabel;
+              prBtn.onclick = () => {
+                vscode.postMessage({ type: 'openInBrowser', url: prUrl });
+              };
+            } else {
+              prBtn.style.display = 'none';
             }
 
             // Agents

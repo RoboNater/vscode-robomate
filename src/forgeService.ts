@@ -6,8 +6,32 @@ export interface JiraIssueSummary {
   description: string;
   status: string;
   priority: string;
+  url?: string;
   parentKey?: string;
   parentSummary?: string;
+}
+
+export interface ForgeIssueSummary {
+  key: string;
+  title: string;
+  description: string;
+  status: string;
+  priority?: string;
+  forge: 'gitlab' | 'github';
+  url: string;
+  projectPath?: string;
+  parentKey?: string;
+  parentSummary?: string;
+}
+
+export function gitOriginToWebUrl(origin: string): string {
+  let cleaned = origin.trim();
+  const sshMatch = cleaned.match(/^git@([^:]+):(.+?)(\.git)?$/);
+  if (sshMatch) {
+    return `https://${sshMatch[1]}/${sshMatch[2]}`;
+  }
+  cleaned = cleaned.replace(/\.git$/, '');
+  return cleaned;
 }
 
 export class EnterpriseForgeService {
@@ -15,6 +39,51 @@ export class EnterpriseForgeService {
   public static readonly GITLAB_PAT_KEY = 'robomate.secrets.gitlabPat';
 
   constructor(private readonly secrets: vscode.SecretStorage) {}
+
+  public getJiraBaseUrl(): string {
+    const config = vscode.workspace.getConfiguration('robomate.integrations');
+    return (config.get<string>('jiraUrl') || 'https://lmco-jiradc.us.lmco.com:8443').replace(/\/$/, '');
+  }
+
+  public getJiraIssueUrl(key: string): string {
+    const baseUrl = this.getJiraBaseUrl();
+    return `${baseUrl}/browse/${encodeURIComponent(key)}`;
+  }
+
+  public getGitLabBaseUrl(): string {
+    const config = vscode.workspace.getConfiguration('robomate.integrations');
+    return (config.get<string>('gitlabUrl') || 'https://gitlab.us.lmco.com').replace(/\/$/, '');
+  }
+
+  public getGitLabIssueUrl(projectPath: string, issueIid: number | string): string {
+    const baseUrl = this.getGitLabBaseUrl();
+    return `${baseUrl}/${projectPath.replace(/^\//, '')}/-/issues/${issueIid}`;
+  }
+
+  public getGitLabMrUrl(projectPath: string, mrIid: number | string): string {
+    const baseUrl = this.getGitLabBaseUrl();
+    return `${baseUrl}/${projectPath.replace(/^\//, '')}/-/merge_requests/${mrIid}`;
+  }
+
+  public getGitHubBaseUrl(): string {
+    const config = vscode.workspace.getConfiguration('robomate.integrations');
+    return (config.get<string>('githubUrl') || 'https://github.com').replace(/\/$/, '');
+  }
+
+  public getGitHubIssueUrl(repoSlug: string, issueNumber: number | string): string {
+    const baseUrl = this.getGitHubBaseUrl();
+    return `${baseUrl}/${repoSlug.replace(/^\//, '')}/issues/${issueNumber}`;
+  }
+
+  public getGitHubPrUrl(repoSlug: string, prNumber: number | string): string {
+    const baseUrl = this.getGitHubBaseUrl();
+    return `${baseUrl}/${repoSlug.replace(/^\//, '')}/pull/${prNumber}`;
+  }
+
+  public getOriginWebUrl(origin?: string): string | undefined {
+    if (!origin) return undefined;
+    return gitOriginToWebUrl(origin);
+  }
 
   public async promptAndStoreTokens(): Promise<void> {
     const jiraToken = await vscode.window.showInputBox({
@@ -95,6 +164,7 @@ export class EnterpriseForgeService {
         description: item.fields.description || '',
         status: item.fields.status?.name || 'Open',
         priority: item.fields.priority?.name || 'Medium',
+        url: this.getJiraIssueUrl(item.key),
         parentKey: item.fields.parent?.key,
         parentSummary: item.fields.parent?.fields?.summary
       }));
@@ -139,6 +209,119 @@ export class EnterpriseForgeService {
     }
   }
 
+  public async fetchAssignedGitLabIssues(): Promise<ForgeIssueSummary[]> {
+    const baseUrl = this.getGitLabBaseUrl();
+    const pat = await this.getGitLabPat();
+
+    if (!pat) {
+      return this.getFallbackGitLabIssues();
+    }
+
+    try {
+      const res = await fetch(`${baseUrl}/api/v4/issues?scope=assigned_to_me&state=opened&per_page=25`, {
+        headers: {
+          'PRIVATE-TOKEN': pat,
+          Accept: 'application/json'
+        },
+        signal: AbortSignal.timeout(5000)
+      });
+
+      if (!res.ok) {
+        throw new Error(`GitLab API error HTTP ${res.status}: ${res.statusText}`);
+      }
+
+      const data = (await res.json()) as Array<{
+        id: number;
+        iid: number;
+        title: string;
+        description?: string;
+        state: string;
+        web_url: string;
+        references?: { full?: string };
+      }>;
+
+      return data.map((item) => ({
+        key: item.references?.full || `GL#${item.iid}`,
+        title: item.title,
+        description: item.description || '',
+        status: item.state === 'opened' ? 'Open' : item.state,
+        forge: 'gitlab' as const,
+        url: item.web_url,
+        projectPath: item.references?.full?.split('#')[0]
+      }));
+    } catch {
+      return this.getFallbackGitLabIssues();
+    }
+  }
+
+  public async fetchAssignedGitHubIssues(): Promise<ForgeIssueSummary[]> {
+    try {
+      const { exec } = await import('child_process');
+      const { promisify } = await import('util');
+      const execAsync = promisify(exec);
+      const { stdout } = await execAsync('gh issue list --state open --limit 25 --json number,title,body,state,url', {
+        timeout: 5000,
+        windowsHide: true
+      });
+      const items = JSON.parse(stdout) as Array<{
+        number: number;
+        title: string;
+        body?: string;
+        state: string;
+        url: string;
+      }>;
+      if (Array.isArray(items) && items.length > 0) {
+        return items.map((i) => ({
+          key: `#${i.number}`,
+          title: i.title,
+          description: i.body || '',
+          status: i.state.toLowerCase() === 'open' ? 'Open' : i.state,
+          forge: 'github' as const,
+          url: i.url
+        }));
+      }
+    } catch {
+      // Fall through to fallback
+    }
+    return this.getFallbackGitHubIssues();
+  }
+
+  public async getAllAvailableTaskPicks(): Promise<Array<vscode.QuickPickItem & { url?: string }>> {
+    const picks: Array<vscode.QuickPickItem & { url?: string }> = [];
+
+    const jiraIssues = await this.fetchAssignedJiraIssues().catch(() => []);
+    for (const j of jiraIssues) {
+      picks.push({
+        label: `$(list-tree) [${j.key}] ${j.summary}`,
+        description: `Jira DC • ${j.status}`,
+        detail: j.url || this.getJiraIssueUrl(j.key),
+        url: j.url || this.getJiraIssueUrl(j.key)
+      });
+    }
+
+    const gitlabIssues = await this.fetchAssignedGitLabIssues().catch(() => []);
+    for (const g of gitlabIssues) {
+      picks.push({
+        label: `$(git-pull-request) [${g.key}] ${g.title}`,
+        description: `GitLab • ${g.status}`,
+        detail: g.url,
+        url: g.url
+      });
+    }
+
+    const githubIssues = await this.fetchAssignedGitHubIssues().catch(() => []);
+    for (const gh of githubIssues) {
+      picks.push({
+        label: `$(github) [${gh.key}] ${gh.title}`,
+        description: `GitHub • ${gh.status}`,
+        detail: gh.url,
+        url: gh.url
+      });
+    }
+
+    return picks;
+  }
+
   private getFallbackIssues(): JiraIssueSummary[] {
     return [
       {
@@ -147,6 +330,7 @@ export class EnterpriseForgeService {
         description: 'Implement three-position mode switch logic (BLUE, OFF, WHITE) for cockpit flood and secondary lights and interaction with electrical power state.',
         status: 'In Progress',
         priority: 'High',
+        url: this.getJiraIssueUrl('RTR-4739'),
         parentKey: 'RTR-4697',
         parentSummary: 'Lighting models — Cockpit flood/secondary lights'
       },
@@ -156,6 +340,7 @@ export class EnterpriseForgeService {
         description: 'Implement dimming curve, logarithmic intensity scaling, and electrical bus voltage compensation for cockpit flood lighting.',
         status: 'To Do',
         priority: 'Medium',
+        url: this.getJiraIssueUrl('RTR-4740'),
         parentKey: 'RTR-4697',
         parentSummary: 'Lighting models — Cockpit flood/secondary lights'
       },
@@ -165,8 +350,61 @@ export class EnterpriseForgeService {
         description: 'Validate state retention and cold reboot recovery when essential DC bus voltage drops below 18V.',
         status: 'To Do',
         priority: 'Medium',
+        url: this.getJiraIssueUrl('RTR-4741'),
         parentKey: 'RTR-4697',
         parentSummary: 'Lighting models — Cockpit flood/secondary lights'
+      }
+    ];
+  }
+
+  private getFallbackGitLabIssues(): ForgeIssueSummary[] {
+    const gitlabBase = this.getGitLabBaseUrl();
+    return [
+      {
+        key: 'GL-104',
+        title: 'Add discrete I/O hardware watchdog monitor',
+        description: 'Implement background heartbeat thread monitoring discrete I/O lines and fail-safe latch.',
+        status: 'Open',
+        priority: 'High',
+        forge: 'gitlab',
+        url: `${gitlabBase}/flight-systems/cockpit-interface/-/issues/104`,
+        projectPath: 'flight-systems/cockpit-interface'
+      },
+      {
+        key: 'GL-105',
+        title: 'Calibrate lighting bus sensor ADC conversion factors',
+        description: 'Update calibration tables for 28V DC cockpit flood sensor scaling.',
+        status: 'Open',
+        priority: 'Medium',
+        forge: 'gitlab',
+        url: `${gitlabBase}/flight-systems/cockpit-interface/-/issues/105`,
+        projectPath: 'flight-systems/cockpit-interface'
+      }
+    ];
+  }
+
+  private getFallbackGitHubIssues(): ForgeIssueSummary[] {
+    const githubBase = this.getGitHubBaseUrl();
+    return [
+      {
+        key: '#409',
+        title: 'Counter reservations and shared counters documentation',
+        description: 'Maintain milestone status, DB schema version, and wire hub.schema_version counters.',
+        status: 'Open',
+        priority: 'Medium',
+        forge: 'github',
+        url: `${githubBase}/RoboNater/robomate/issues/409`,
+        projectPath: 'RoboNater/robomate'
+      },
+      {
+        key: '#302',
+        title: 'Workflow and precedence of Statement of Work (SOW)',
+        description: 'Define precedence rules for inline SOW vs referenced forge issue.',
+        status: 'Open',
+        priority: 'Medium',
+        forge: 'github',
+        url: `${githubBase}/RoboNater/robomate/issues/302`,
+        projectPath: 'RoboNater/robomate'
       }
     ];
   }

@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { ActiveHubsTreeProvider, HubItem } from './activeHubsTree';
-import { TaskQueueTreeProvider } from './taskQueueTree';
+import { ActiveHubsTreeProvider, HubItem, RunInfoItem } from './activeHubsTree';
+import { TaskQueueTreeProvider, JiraTaskItem, ForgeTaskItem } from './taskQueueTree';
 import { WorktreeDiffProvider, RobomateGitContentProvider } from './worktreeDiffTree';
 import { MissionControlViewProvider } from './missionControlView';
 import { SowLauncherPanel } from './sowLauncherPanel';
@@ -156,11 +156,89 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
 
     vscode.commands.registerCommand('robomate.openSowLauncher', async (item?: any) => {
-      const taskData = item || {
-        key: 'RTR-4739',
-        summary: 'Cockpit Flood Light Mode Selection (BLUE/OFF/WHITE)'
-      };
+      let taskData = item;
+      if (item instanceof JiraTaskItem) {
+        taskData = item.issue;
+      } else if (item instanceof ForgeTaskItem) {
+        taskData = {
+          key: item.issue.key,
+          summary: item.issue.title,
+          description: item.issue.description,
+          status: item.issue.status,
+          url: item.issue.url
+        };
+      } else if (!taskData) {
+        taskData = {
+          key: 'RTR-4739',
+          summary: 'Cockpit Flood Light Mode Selection (BLUE/OFF/WHITE)',
+          url: forgeService.getJiraIssueUrl('RTR-4739')
+        };
+      }
       await SowLauncherPanel.createOrShow(context.extensionUri, taskData, activeStreamingClient);
+    }),
+
+    vscode.commands.registerCommand('robomate.openInBrowser', async (target?: any) => {
+      let url: string | undefined;
+
+      if (typeof target === 'string') {
+        url = target;
+      } else if (target instanceof JiraTaskItem) {
+        url = target.issue.url || forgeService.getJiraIssueUrl(target.issue.key);
+      } else if (target instanceof ForgeTaskItem) {
+        url = target.issue.url;
+      } else if (target instanceof RunInfoItem) {
+        url = target.status.pr?.url || forgeService.getOriginWebUrl(target.status.origin);
+      } else if (target && typeof target === 'object') {
+        if (target.url) {
+          url = target.url;
+        } else if (target.issue?.url) {
+          url = target.issue.url;
+        } else if (target.issue?.key) {
+          url = forgeService.getJiraIssueUrl(target.issue.key);
+        } else if (target.key && /^[A-Z][A-Z0-9]+-\d+$/i.test(target.key)) {
+          url = forgeService.getJiraIssueUrl(target.key);
+        } else if (target.status?.pr?.url) {
+          url = target.status.pr.url;
+        }
+      }
+
+      if (!url) {
+        // Check active run PR first if any
+        const hubs = await activeHubsProvider.getHubs();
+        const activePrUrl = hubs.find((h) => h.status?.pr?.url)?.status?.pr?.url;
+
+        const picks = await forgeService.getAllAvailableTaskPicks();
+        if (activePrUrl) {
+          picks.unshift({
+            label: '$(git-pull-request) Active Run PR / MR',
+            description: 'Current Worktree Pull/Merge Request',
+            detail: activePrUrl,
+            url: activePrUrl
+          });
+        }
+
+        if (picks.length === 0) {
+          vscode.window.showInformationMessage('No Jira tasks, Forge issues, or active PRs found to open.');
+          return;
+        }
+
+        const chosen = await vscode.window.showQuickPick(picks, {
+          title: 'Robomate: Open in Web Browser',
+          placeHolder: 'Select a Jira task, Forge issue, or PR to open in your browser'
+        });
+
+        if (chosen && chosen.url) {
+          url = chosen.url;
+        }
+      }
+
+      if (url) {
+        try {
+          await vscode.env.openExternal(vscode.Uri.parse(url));
+        } catch (err: any) {
+          vscode.window.showErrorMessage(`Failed to open URL in browser: ${err.message}`);
+        }
+      }
     }),
 
     vscode.commands.registerCommand('robomate.answerEscalation', async (endpoint?: HubEndpoint, question?: OperatorQuestion) => {
