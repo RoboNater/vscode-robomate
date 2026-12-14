@@ -64,6 +64,21 @@
     },
     "commands": [
       {
+        "command": "robomate.startHub",
+        "title": "Robomate: Start Hub (robomate up)",
+        "icon": "$(play)"
+      },
+      {
+        "command": "robomate.stopHub",
+        "title": "Robomate: Stop Hub (robomate down)",
+        "icon": "$(stop)"
+      },
+      {
+        "command": "robomate.forgetHub",
+        "title": "Robomate: Forget Stopped Hub (robomate forget)",
+        "icon": "$(trash)"
+      },
+      {
         "command": "robomate.refreshHubs",
         "title": "Robomate: Refresh Hubs",
         "icon": "$(refresh)"
@@ -112,19 +127,24 @@
     "menus": {
       "view/title": [
         {
-          "command": "robomate.refreshHubs",
+          "command": "robomate.startHub",
           "when": "view == robomate.activeHubs",
           "group": "navigation@1"
         },
         {
-          "command": "robomate.openSettings",
+          "command": "robomate.refreshHubs",
           "when": "view == robomate.activeHubs",
           "group": "navigation@2"
         },
         {
-          "command": "robomate.configureTokens",
+          "command": "robomate.openSettings",
           "when": "view == robomate.activeHubs",
           "group": "navigation@3"
+        },
+        {
+          "command": "robomate.configureTokens",
+          "when": "view == robomate.activeHubs",
+          "group": "navigation@4"
         },
         {
           "command": "robomate.openSowLauncher",
@@ -133,6 +153,21 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "robomate.startHub",
+          "when": "viewItem == hubItemOffline",
+          "group": "inline@1"
+        },
+        {
+          "command": "robomate.forgetHub",
+          "when": "viewItem == hubItemOffline",
+          "group": "inline@2"
+        },
+        {
+          "command": "robomate.stopHub",
+          "when": "viewItem == hubItemActive",
+          "group": "inline@1"
+        },
         {
           "command": "robomate.openInBrowser",
           "when": "view == robomate.taskQueue && (viewItem == jiraIssue || viewItem == forgeIssue)",

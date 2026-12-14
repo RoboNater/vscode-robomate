@@ -10,7 +10,7 @@ export class HubItem extends vscode.TreeItem {
     public readonly questions: OperatorQuestion[] = []
   ) {
     super(endpoint.name || 'unnamed', vscode.TreeItemCollapsibleState.Expanded);
-    this.contextValue = 'hubItem';
+    this.contextValue = status ? 'hubItemActive' : 'hubItemOffline';
 
     const portStr = endpoint.port ? `:${endpoint.port}` : '';
     const stateStr = status?.workflow?.status?.toUpperCase() || (status ? 'IDLE' : 'OFFLINE');
@@ -22,6 +22,9 @@ export class HubItem extends vscode.TreeItem {
     } else if (stateStr === 'ACTIVE') {
       this.iconPath = new vscode.ThemeIcon('pass', new vscode.ThemeColor('testing.iconPassed'));
       this.tooltip = `Hub ${endpoint.name}: Active run ${status?.workflow?.run_id || ''}`;
+    } else if (stateStr === 'OFFLINE') {
+      this.iconPath = new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('disabledForeground'));
+      this.tooltip = `Hub ${endpoint.name} (${endpoint.url}) is offline.\nUse the inline Play button to start it, or Trash to forget.`;
     } else {
       this.iconPath = new vscode.ThemeIcon('server-process');
       this.tooltip = `Hub ${endpoint.name} (${endpoint.url})`;
@@ -137,9 +140,13 @@ export class ActiveHubsTreeProvider implements vscode.TreeDataProvider<HubTreeIt
     if (!element) {
       const hubs = await this.getHubs();
       if (hubs.length === 0) {
-        const emptyItem = new vscode.TreeItem('No active Robomate hubs found');
-        emptyItem.iconPath = new vscode.ThemeIcon('info');
-        emptyItem.tooltip = 'Start a hub with "robomate up" or launch a run';
+        const emptyItem = new vscode.TreeItem('No active Robomate hubs (Click to start)');
+        emptyItem.iconPath = new vscode.ThemeIcon('play');
+        emptyItem.tooltip = 'Click to start a hub with "robomate up"';
+        emptyItem.command = {
+          command: 'robomate.startHub',
+          title: 'Start Robomate Hub'
+        };
         return [emptyItem as unknown as HubTreeItemType];
       }
       return hubs.map((h) => new HubItem(h.endpoint, h.status, h.questions));

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as cp from 'child_process';
 import { ActiveHubsTreeProvider, HubItem, RunInfoItem } from './activeHubsTree';
 import { TaskQueueTreeProvider, JiraTaskItem, ForgeTaskItem } from './taskQueueTree';
 import { WorktreeDiffProvider, RobomateGitContentProvider } from './worktreeDiffTree';
@@ -138,6 +139,97 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // 6. Commands
   context.subscriptions.push(
+    vscode.commands.registerCommand('robomate.startHub', async (item?: any) => {
+      const pathsConfig = vscode.workspace.getConfiguration('robomate.paths');
+      const checkout = pathsConfig.get<string>('checkoutPath') || 'C:\\workspace\\robomate';
+      const corpScript = 'C:\\workspace\\robomate-corp\\bin\\robomate.cmd';
+
+      const hubName = item instanceof HubItem ? item.endpoint.name : undefined;
+      const term = vscode.window.createTerminal(hubName ? `Robomate Hub: ${hubName}` : 'Robomate Hub');
+      term.show();
+
+      let useCorp = false;
+      try {
+        await fs.promises.access(corpScript);
+        useCorp = true;
+      } catch {
+        useCorp = false;
+      }
+
+      if (useCorp) {
+        term.sendText(`"${corpScript}" up${hubName ? ` --hub "${hubName}"` : ''}`);
+      } else {
+        term.sendText(`uv run --locked --project "${checkout}" robomate up${hubName ? ` --hub "${hubName}"` : ''}`);
+      }
+
+      vscode.window.showInformationMessage('Starting Robomate Hub in Terminal...');
+      setTimeout(() => syncActiveHubs(), 3000);
+    }),
+
+    vscode.commands.registerCommand('robomate.stopHub', async (item?: any) => {
+      const pathsConfig = vscode.workspace.getConfiguration('robomate.paths');
+      const checkout = pathsConfig.get<string>('checkoutPath') || 'C:\\workspace\\robomate';
+      const corpScript = 'C:\\workspace\\robomate-corp\\bin\\robomate.cmd';
+
+      const hubName = item instanceof HubItem ? item.endpoint.name : undefined;
+      const term = vscode.window.createTerminal('Robomate CLI');
+      term.show();
+
+      let useCorp = false;
+      try {
+        await fs.promises.access(corpScript);
+        useCorp = true;
+      } catch {
+        useCorp = false;
+      }
+
+      if (useCorp) {
+        term.sendText(`"${corpScript}" down${hubName ? ` --hub "${hubName}"` : ''}`);
+      } else {
+        term.sendText(`uv run --locked --project "${checkout}" robomate down${hubName ? ` --hub "${hubName}"` : ''}`);
+      }
+
+      vscode.window.showInformationMessage(`Stopping Robomate Hub${hubName ? ` ${hubName}` : ''}...`);
+      setTimeout(() => syncActiveHubs(), 2500);
+    }),
+
+    vscode.commands.registerCommand('robomate.forgetHub', async (item?: any) => {
+      const hubName = item instanceof HubItem ? item.endpoint.name : undefined;
+      const confirm = await vscode.window.showWarningMessage(
+        hubName ? `Forget stopped hub '${hubName}' from machine registry?` : 'Forget all stopped hubs from machine registry?',
+        { modal: true },
+        'Forget'
+      );
+      if (confirm !== 'Forget') {
+        return;
+      }
+
+      const pathsConfig = vscode.workspace.getConfiguration('robomate.paths');
+      const checkout = pathsConfig.get<string>('checkoutPath') || 'C:\\workspace\\robomate';
+      const corpScript = 'C:\\workspace\\robomate-corp\\bin\\robomate.cmd';
+
+      let useCorp = false;
+      try {
+        await fs.promises.access(corpScript);
+        useCorp = true;
+      } catch {
+        useCorp = false;
+      }
+
+      const cmd = useCorp
+        ? `"${corpScript}" forget ${hubName ? `"${hubName}"` : '--all'}`
+        : `uv run --locked --project "${checkout}" robomate forget ${hubName ? `"${hubName}"` : '--all'}`;
+
+      cp.exec(cmd, (err) => {
+        if (!err) {
+          vscode.window.showInformationMessage(`Removed stopped hub${hubName ? ` '${hubName}'` : 's'} from registry.`);
+        } else {
+          vscode.window.showWarningMessage(`Notice: ${err.message}`);
+        }
+        syncActiveHubs();
+      });
+    }),
+
     vscode.commands.registerCommand('robomate.refreshHubs', async () => {
       activeHubsProvider.refresh();
       taskQueueProvider.refresh();
