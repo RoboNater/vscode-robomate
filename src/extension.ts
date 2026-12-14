@@ -132,9 +132,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // Initial sync and periodic poll
   await syncActiveHubs();
+  activeHubsProvider.refresh();
   const pollTimer = setInterval(() => {
     syncActiveHubs();
-  }, 10000);
+    activeHubsProvider.refresh();
+  }, 5000);
   context.subscriptions.push({ dispose: () => clearInterval(pollTimer) });
 
   // 6. Commands
@@ -175,7 +177,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
 
       vscode.window.showInformationMessage(`Starting Robomate Hub${hubName ? ` '${hubName}'` : ''} in Terminal...`);
-      setTimeout(() => syncActiveHubs(), 3000);
+      setTimeout(() => {
+        syncActiveHubs();
+        activeHubsProvider.refresh();
+      }, 3000);
     }),
 
     vscode.commands.registerCommand('robomate.stopHub', async (item?: any) => {
@@ -209,7 +214,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
 
       vscode.window.showInformationMessage(`Stopping Robomate Hub${hubName ? ` '${hubName}'` : ''}...`);
-      setTimeout(() => syncActiveHubs(), 2500);
+      setTimeout(() => {
+        syncActiveHubs();
+        activeHubsProvider.refresh();
+      }, 2500);
     }),
 
     vscode.commands.registerCommand('robomate.forgetHub', async (item?: any) => {
