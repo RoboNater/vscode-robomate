@@ -528,11 +528,12 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
               deck.innerHTML = '<span class="pill">No agents registered on this hub</span>';
             } else {
               deck.innerHTML = agents.map(a => {
-                const state = (a.life_state || 'idle').toLowerCase();
+                const role = a.standing_role || a.role || a.current_task_role || 'agent';
+                const state = a.stalled ? 'stalled' : (a.alive ? 'alive' : (a.status || a.life_state || 'idle'));
                 const isBad = state === 'failed' || state === 'stalled';
-                const waitTool = a.wait_profile?.tool ? ' [' + a.wait_profile.tool + ']' : '';
+                const waitTool = a.activity?.holding ? ' [' + a.activity.holding + ']' : (a.wait_profile?.tool ? ' [' + a.wait_profile.tool + ']' : '');
                 return '<span class="pill ' + (isBad ? state : 'alive') + '">' +
-                  '● ' + a.name + ' (' + a.role + '): ' + a.life_state + waitTool + '</span>';
+                  '● ' + a.name + ' (' + role + '): ' + state + waitTool + '</span>';
               }).join('');
             }
 

@@ -74,19 +74,21 @@ export class QuestionItem extends vscode.TreeItem {
 }
 
 export class AgentItem extends vscode.TreeItem {
-  constructor(public readonly agent: AgentRecord) {
-    super(`${agent.name} (${agent.role})`, vscode.TreeItemCollapsibleState.None);
+  constructor(public readonly agent: any) {
+    const role = agent.standing_role || agent.role || agent.current_task_role || 'agent';
+    super(`${agent.name} (${role})`, vscode.TreeItemCollapsibleState.None);
     this.contextValue = 'agentItem';
 
-    const waitTool = agent.wait_profile?.tool ? ` [${agent.wait_profile.tool}]` : '';
-    this.description = `${agent.life_state}${waitTool}`;
-    this.tooltip = `Role: ${agent.role}\nState: ${agent.life_state}\nLast seen: ${agent.last_seen || 'recently'}`;
+    const lifeState = agent.stalled ? 'stalled' : (agent.alive ? 'alive' : (agent.status || agent.life_state || 'idle'));
+    const waitTool = agent.activity?.holding ? ` [${agent.activity.holding}]` : (agent.wait_profile?.tool ? ` [${agent.wait_profile.tool}]` : '');
+    this.description = `${lifeState}${waitTool}`;
+    this.tooltip = `Role: ${role}\nState: ${lifeState}\nLast seen: ${agent.last_seen || 'recently'}`;
 
-    if (agent.life_state === 'failed') {
+    if (lifeState === 'failed') {
       this.iconPath = new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'));
-    } else if (agent.life_state === 'stalled') {
+    } else if (lifeState === 'stalled') {
       this.iconPath = new vscode.ThemeIcon('clock', new vscode.ThemeColor('editorWarning.foreground'));
-    } else if (agent.life_state === 'alive') {
+    } else if (lifeState === 'alive' || lifeState === 'idle') {
       this.iconPath = new vscode.ThemeIcon('account', new vscode.ThemeColor('testing.iconPassed'));
     } else {
       this.iconPath = new vscode.ThemeIcon('account');
