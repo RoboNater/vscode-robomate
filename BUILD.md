@@ -44,18 +44,27 @@ npm run rebuild
 
 ## 4. Manual Step-by-Step Build
 
-To generate the standalone `.vsix` installation package, use `@vscode/vsce`:
+If you prefer to run the steps individually:
 
+### Step 1: Compile and Bundle
+```bash
+npm run compile
+npm run build
+```
+
+### Step 2: Package the `.vsix` Installer
 ```bash
 npx @vscode/vsce package --allow-missing-repository
 ```
+This creates `vscode-robomate-0.1.0.vsix`.
 
-This creates:
-```text
-vscode-robomate-0.1.0.vsix
+*(Note: The `--allow-missing-repository` flag allows packaging without requiring a public repository field in `package.json`).*
+
+### Step 3: Development Watch Mode (Optional)
+To automatically recompile whenever you edit files in `src/`:
+```bash
+npm run watch
 ```
-
-*(Note: The `--allow-missing-repository` flag allows packaging without requiring a public GitHub repository link in `package.json`).*
 
 ---
 
