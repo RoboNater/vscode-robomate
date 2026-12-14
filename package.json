@@ -133,6 +133,21 @@
         "command": "robomate.exportMetrics",
         "title": "Robomate: Export Run Metrics (CSV)",
         "icon": "$(file-text)"
+      },
+      {
+        "command": "robomate.tailAgentLog",
+        "title": "Robomate: Follow Agent Log in Terminal",
+        "icon": "$(output)"
+      },
+      {
+        "command": "robomate.openAgentTerminal",
+        "title": "Robomate: Resume Agent in Interactive Terminal",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "robomate.askAgent",
+        "title": "Robomate: Ask Agent (Interactive Q&A)",
+        "icon": "$(comment-discussion)"
       }
     ],
     "menus": {
@@ -248,6 +263,21 @@
           "command": "robomate.exportMetrics",
           "when": "viewItem == hubItem",
           "group": "inline"
+        },
+        {
+          "command": "robomate.tailAgentLog",
+          "when": "viewItem == agentItem",
+          "group": "inline@1"
+        },
+        {
+          "command": "robomate.openAgentTerminal",
+          "when": "viewItem == agentItem",
+          "group": "inline@2"
+        },
+        {
+          "command": "robomate.askAgent",
+          "when": "viewItem == agentItem",
+          "group": "inline@3"
         }
       ]
     },

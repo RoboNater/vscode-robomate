@@ -1,5 +1,35 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
 import { HubEndpoint, HubStatusResult, OperatorQuestion, RobomateHubClient, TimelineRecord } from './hubClient';
+
+function getRecentAgentLogLines(endpoint: HubEndpoint | undefined, agentName: string, maxLines = 60): string[] {
+  if (!endpoint) return [];
+  const checkout = endpoint.checkout || endpoint.repo_root;
+  if (!checkout) return [];
+  let runDir = path.dirname(checkout);
+  if (endpoint.state_dir) {
+    const candidate = path.dirname(path.dirname(path.dirname(endpoint.state_dir)));
+    if (fs.existsSync(path.join(candidate, 'logs'))) {
+      runDir = candidate;
+    }
+  }
+  const logFile = path.join(runDir, 'logs', `${agentName}.log`);
+  if (!fs.existsSync(logFile)) return [];
+  try {
+    const stat = fs.statSync(logFile);
+    const readSize = Math.min(stat.size, 128 * 1024);
+    const fd = fs.openSync(logFile, 'r');
+    const buffer = Buffer.alloc(readSize);
+    fs.readSync(fd, buffer, 0, readSize, stat.size - readSize);
+    fs.closeSync(fd);
+    const rawText = buffer.toString('utf8');
+    const lines = rawText.split(/\r?\n/).filter(l => l.trim().length > 0);
+    return lines.slice(-maxLines);
+  } catch {
+    return [];
+  }
+}
 
 export class MissionControlViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'robomate.missionControl';
@@ -94,6 +124,27 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
           vscode.commands.executeCommand('robomate.exportMetrics');
           break;
         }
+        case 'tailAgentLog': {
+          vscode.commands.executeCommand('robomate.tailAgentLog', msg.agentName);
+          break;
+        }
+        case 'openAgentTerminal': {
+          vscode.commands.executeCommand('robomate.openAgentTerminal', msg.agentName);
+          break;
+        }
+        case 'askAgent': {
+          vscode.commands.executeCommand('robomate.askAgent', msg.agentName);
+          break;
+        }
+        case 'getAgentLog': {
+          const lines = getRecentAgentLogLines(this.currentEndpoint, msg.agentName, 60);
+          this.view?.webview.postMessage({
+            type: 'agentLogData',
+            agentName: msg.agentName,
+            lines
+          });
+          break;
+        }
       }
     });
 
@@ -130,6 +181,10 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
       this.timelineRecords = this.timelineRecords.slice(-200);
     }
     this.view?.webview.postMessage({ type: 'timelineAppend', records });
+  }
+
+  private getRecentAgentLogLines(endpoint: HubEndpoint | undefined, agentName: string, maxLines = 60): string[] {
+    return getRecentAgentLogLines(endpoint, agentName, maxLines);
   }
 
   private getHtmlForWebview(webview: vscode.Webview): string {
@@ -225,19 +280,59 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
           }
 
           .agent-deck {
-            display: flex;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
             gap: 8px;
-            flex-wrap: wrap;
           }
-          .pill {
-            padding: 3px 10px;
-            border-radius: 12px;
-            font-size: 11px;
-            background: var(--badge-bg);
-            color: var(--badge-fg);
+          .agent-card {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid var(--vscode-panel-border, #333);
+            border-radius: 6px;
+            padding: 8px 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+          }
+          .agent-card.busy {
+            border-color: #237804;
+            background: rgba(35, 120, 4, 0.08);
+          }
+          .agent-card.stalled {
+            border-color: #ad8b00;
+            background: rgba(173, 139, 0, 0.08);
+          }
+          .agent-card.failed {
+            border-color: #cf1322;
+            background: rgba(207, 19, 34, 0.08);
+          }
+          .agent-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+          }
+          .agent-name {
+            font-weight: 700;
+            font-size: 12px;
             display: flex;
             align-items: center;
             gap: 6px;
+          }
+          .agent-role {
+            font-weight: 400;
+            font-size: 11px;
+            color: var(--vscode-descriptionForeground);
+          }
+          .pill {
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 10px;
+            text-transform: uppercase;
+            font-weight: 600;
+            background: var(--badge-bg);
+            color: var(--badge-fg);
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
           }
           .pill.failed {
             background: var(--err-bg);
@@ -249,8 +344,71 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
             border: 1px solid var(--warn-border);
             color: #ffe58f;
           }
+          .pill.busy {
+            background: #135200;
+            border: 1px solid #237804;
+            color: #95de64;
+          }
           .pill.alive {
             border: 1px solid #237804;
+          }
+          .agent-meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 11px;
+            color: var(--vscode-descriptionForeground);
+          }
+          .agent-note-box {
+            font-size: 11px;
+            font-style: italic;
+            color: var(--vscode-descriptionForeground, #ccc);
+            background: rgba(255, 255, 255, 0.04);
+            border-left: 3px solid var(--vscode-textLink-foreground, #3794ff);
+            padding: 4px 8px;
+            border-radius: 0 4px 4px 0;
+            max-height: 56px;
+            overflow-y: auto;
+            line-height: 1.35;
+          }
+          .agent-card-actions {
+            display: flex;
+            gap: 6px;
+            margin-top: 2px;
+          }
+          .agent-card-actions button {
+            padding: 2px 8px;
+            font-size: 11px;
+          }
+
+          .log-tab-bar {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            border-bottom: 1px solid var(--vscode-panel-border, #333);
+            margin-top: 6px;
+            padding-bottom: 0;
+          }
+          .log-tab {
+            padding: 5px 10px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            color: var(--vscode-descriptionForeground);
+            border: 1px solid transparent;
+            border-bottom: none;
+            border-radius: 4px 4px 0 0;
+            user-select: none;
+          }
+          .log-tab:hover {
+            color: var(--vscode-foreground);
+          }
+          .log-tab.active {
+            color: var(--vscode-foreground);
+            background: rgba(0, 0, 0, 0.25);
+            border-color: var(--vscode-panel-border, #333);
+            border-bottom: 1px solid var(--vscode-panel-background);
+            margin-bottom: -1px;
           }
 
           .escalation-card {
@@ -414,20 +572,29 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
           </div>
         </div>
 
-        <div class="timeline-header">
-          <span>Timeline Event Stream</span>
-          <label style="font-size:11px; cursor:pointer;">
+        <div class="log-tab-bar">
+          <div class="log-tab active" data-tab="timeline" id="tabTimeline">Hub Timeline</div>
+          <div class="log-tab" data-tab="bob" id="tabBob">Bob (Implementer)</div>
+          <div class="log-tab" data-tab="alice" id="tabAlice">Alice (Orchestrator)</div>
+          <div class="log-tab" data-tab="charlie" id="tabCharlie">Charlie (Reviewer)</div>
+          <div style="flex:1;"></div>
+          <button id="openFollowTerminalBtn" title="Follow this log live in a VS Code terminal" style="padding:2px 8px; font-size:11px;">Follow in Terminal ↗</button>
+          <label style="font-size:11px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; margin-left:6px;">
             <input type="checkbox" id="autoScroll" checked /> Auto-scroll
           </label>
         </div>
         <div class="timeline" id="timeline">
           <div class="log-row"><span class="ts">--:--:--</span><span>[system] Initializing Robomate timeline listener...</span></div>
         </div>
+        <div class="timeline" id="agentLogViewer" style="display:none;">
+          <div class="log-row"><span class="ts">--:--:--</span><span>Loading agent log...</span></div>
+        </div>
 
         <script>
           const vscode = acquireVsCodeApi();
           let activeQuestionId = null;
           let currentRunId = null;
+          let currentTab = 'timeline';
 
           document.getElementById('refreshBtn').addEventListener('click', () => {
             vscode.postMessage({ type: 'refresh' });
@@ -445,6 +612,44 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
             vscode.postMessage({ type: 'exportCsv' });
           });
 
+          document.getElementById('openFollowTerminalBtn').addEventListener('click', () => {
+            const targetAgent = currentTab === 'timeline' ? 'bob' : currentTab;
+            vscode.postMessage({ type: 'tailAgentLog', agentName: targetAgent });
+          });
+
+          document.querySelectorAll('.log-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+              document.querySelectorAll('.log-tab').forEach(t => t.classList.remove('active'));
+              tab.classList.add('active');
+              currentTab = tab.getAttribute('data-tab');
+              switchTab(currentTab);
+            });
+          });
+
+          function switchTab(tabId) {
+            const timelineEl = document.getElementById('timeline');
+            const agentLogEl = document.getElementById('agentLogViewer');
+            if (tabId === 'timeline') {
+              timelineEl.style.display = 'flex';
+              agentLogEl.style.display = 'none';
+            } else {
+              timelineEl.style.display = 'none';
+              agentLogEl.style.display = 'flex';
+              agentLogEl.innerHTML = '<div class="log-row"><span class="ts">--:--:--</span><span>Fetching ' + escapeHtml(tabId) + ' log stream...</span></div>';
+              vscode.postMessage({ type: 'getAgentLog', agentName: tabId });
+            }
+          }
+
+          window.tailLog = function(agentName) {
+            vscode.postMessage({ type: 'tailAgentLog', agentName });
+          };
+          window.openTerminal = function(agentName) {
+            vscode.postMessage({ type: 'openAgentTerminal', agentName });
+          };
+          window.askAgent = function(agentName) {
+            vscode.postMessage({ type: 'askAgent', agentName });
+          };
+
           document.getElementById('submitBtn').addEventListener('click', () => {
             const checkedRadio = document.querySelector('input[name="operatorChoice"]:checked');
             const selectedOption = checkedRadio ? checkedRadio.value : '1';
@@ -461,8 +666,13 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
             const msg = event.data;
             if (msg.type === 'stateUpdate') {
               renderStatus(msg.endpoint, msg.status, msg.questions, msg.tokenSummary);
+              if (currentTab !== 'timeline') {
+                vscode.postMessage({ type: 'getAgentLog', agentName: currentTab });
+              }
             } else if (msg.type === 'timelineAppend') {
               appendRecords(msg.records);
+            } else if (msg.type === 'agentLogData') {
+              renderAgentLog(msg.agentName, msg.lines);
             }
           });
 
@@ -529,11 +739,48 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
             } else {
               deck.innerHTML = agents.map(a => {
                 const role = a.standing_role || a.role || a.current_task_role || 'agent';
-                const state = a.stalled ? 'stalled' : (a.alive ? 'alive' : (a.status || a.life_state || 'idle'));
+                const state = a.stalled ? 'stalled' : (a.alive ? (a.status || 'alive') : (a.status || a.life_state || 'idle'));
                 const isBad = state === 'failed' || state === 'stalled';
-                const waitTool = a.activity?.holding ? ' [' + a.activity.holding + ']' : (a.wait_profile?.tool ? ' [' + a.wait_profile.tool + ']' : '');
-                return '<span class="pill ' + (isBad ? state : 'alive') + '">' +
-                  '● ' + a.name + ' (' + role + '): ' + state + waitTool + '</span>';
+                const cardClass = isBad ? state : (state === 'busy' ? 'busy' : 'alive');
+                const waitTool = a.activity?.holding ? ' [' + escapeHtml(a.activity.holding) + ']' : (a.wait_profile?.tool ? ' [' + escapeHtml(a.wait_profile.tool) + ']' : '');
+                
+                let silenceStr = '';
+                if (typeof a.activity?.silence_s === 'number' && a.activity.silence_s > 0) {
+                  const s = Math.round(a.activity.silence_s);
+                  silenceStr = s >= 60 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : s + 's';
+                }
+
+                const noteHtml = a.latest_note 
+                  ? '<div class="agent-note-box" title="' + escapeHtml(a.latest_note) + '"><strong>Latest Note:</strong> "' + escapeHtml(a.latest_note) + '"</div>' 
+                  : '';
+
+                const taskHtml = a.current_task
+                  ? '<span style="font-family:monospace; font-size:10px;">Task: ' + escapeHtml(String(a.current_task).substring(0, 10)) + '...</span>'
+                  : '<span style="font-size:10px;">No task held</span>';
+
+                const harnessInfo = a.harness ? escapeHtml(a.harness) + (a.effort ? ' (' + escapeHtml(a.effort) + ')' : '') : '';
+
+                return '<div class="agent-card ' + cardClass + '">' +
+                  '<div class="agent-card-header">' +
+                    '<div class="agent-name">' +
+                      '<span>' + escapeHtml(a.name) + '</span>' +
+                      '<span class="agent-role">(' + escapeHtml(role) + ')</span>' +
+                    '</div>' +
+                    '<span class="pill ' + (isBad ? state : (state === 'busy' ? 'busy' : 'alive')) + '">' +
+                      escapeHtml(state) + waitTool +
+                    '</span>' +
+                  '</div>' +
+                  '<div class="agent-meta-row">' +
+                    taskHtml +
+                    (silenceStr ? '<span>⏱ ' + silenceStr + ' silent</span>' : (harnessInfo ? '<span>' + harnessInfo + '</span>' : '')) +
+                  '</div>' +
+                  noteHtml +
+                  '<div class="agent-card-actions">' +
+                    '<button onclick="tailLog(\'' + escapeHtml(a.name) + '\')" title="Tail agent log in VS Code terminal">Follow Log</button>' +
+                    '<button onclick="openTerminal(\'' + escapeHtml(a.name) + '\')" title="Resume in interactive terminal">Terminal</button>' +
+                    '<button onclick="askAgent(\'' + escapeHtml(a.name) + '\')" title="Ask agent questions interactively">Ask</button>' +
+                  '</div>' +
+                '</div>';
               }).join('');
             }
 
@@ -581,6 +828,53 @@ export class MissionControlViewProvider implements vscode.WebviewViewProvider {
               }
             }
 
+            const autoScroll = document.getElementById('autoScroll').checked;
+            if (autoScroll) {
+              container.scrollTop = container.scrollHeight;
+            }
+          }
+
+          function renderAgentLog(agentName, lines) {
+            const container = document.getElementById('agentLogViewer');
+            container.innerHTML = '';
+            if (!lines || lines.length === 0) {
+              container.innerHTML = '<div class="log-row"><span class="ts">--:--:--</span><span>No log output recorded yet for ' + escapeHtml(agentName) + '</span></div>';
+              return;
+            }
+            for (const line of lines) {
+              const row = document.createElement('div');
+              row.className = 'log-row';
+              let text = line;
+              let colorStyle = '';
+              try {
+                if (line.trim().startsWith('{')) {
+                  const obj = JSON.parse(line.trim());
+                  if (obj.item && obj.item.command) {
+                    text = 'CALL exec ' + obj.item.command;
+                  } else if (obj.item && obj.item.aggregated_output) {
+                    const status = obj.item.status === 'completed' ? 'ok' : 'ERR';
+                    text = status + ' [exec] ' + obj.item.aggregated_output.substring(0, 300);
+                  } else if (obj.note) {
+                    text = 'NOTE: ' + obj.note;
+                  }
+                }
+              } catch {
+                // Keep raw text
+              }
+
+              if (text.includes('CALL')) {
+                colorStyle = 'color: #3794ff; font-weight:600;';
+              } else if (text.includes('ok') || text.includes('completed')) {
+                colorStyle = 'color: #73c991;';
+              } else if (text.includes('ERR') || text.includes('failed')) {
+                colorStyle = 'color: #ffa39e;';
+              } else if (text.includes('NOTE') || text.includes('TEXT')) {
+                colorStyle = 'color: #ffe58f; font-style:italic;';
+              }
+
+              row.innerHTML = '<span style="' + colorStyle + '">' + escapeHtml(text) + '</span>';
+              container.appendChild(row);
+            }
             const autoScroll = document.getElementById('autoScroll').checked;
             if (autoScroll) {
               container.scrollTop = container.scrollHeight;

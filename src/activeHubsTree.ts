@@ -1,7 +1,22 @@
 import * as vscode from 'vscode';
 import { AgentRecord, HubEndpoint, HubStatusResult, OperatorQuestion, RobomateHubClient, discoverLocalHubs } from './hubClient';
 
-export type HubTreeItemType = HubItem | RunInfoItem | AgentItem | QuestionItem;
+export type HubTreeItemType = HubItem | RunInfoItem | AgentItem | QuestionItem | AgentDetailItem;
+
+export class AgentDetailItem extends vscode.TreeItem {
+  constructor(label: string, description?: string, icon?: string, tooltip?: string, command?: vscode.Command) {
+    super(label, vscode.TreeItemCollapsibleState.None);
+    this.contextValue = 'agentDetailItem';
+    this.description = description;
+    this.tooltip = tooltip || (description ? `${label}: ${description}` : label);
+    if (icon) {
+      this.iconPath = new vscode.ThemeIcon(icon);
+    }
+    if (command) {
+      this.command = command;
+    }
+  }
+}
 
 export class HubItem extends vscode.TreeItem {
   constructor(
@@ -74,20 +89,43 @@ export class QuestionItem extends vscode.TreeItem {
 }
 
 export class AgentItem extends vscode.TreeItem {
-  constructor(public readonly agent: any) {
+  constructor(
+    public readonly agent: any,
+    public readonly endpoint?: HubEndpoint,
+    public readonly status?: HubStatusResult
+  ) {
     const role = agent.standing_role || agent.role || agent.current_task_role || 'agent';
-    super(`${agent.name} (${role})`, vscode.TreeItemCollapsibleState.None);
+    super(`${agent.name} (${role})`, vscode.TreeItemCollapsibleState.Collapsed);
     this.contextValue = 'agentItem';
 
     const lifeState = agent.stalled ? 'stalled' : (agent.alive ? 'alive' : (agent.status || agent.life_state || 'idle'));
     const waitTool = agent.activity?.holding ? ` [${agent.activity.holding}]` : (agent.wait_profile?.tool ? ` [${agent.wait_profile.tool}]` : '');
-    this.description = `${lifeState}${waitTool}`;
-    this.tooltip = `Role: ${role}\nState: ${lifeState}\nLast seen: ${agent.last_seen || 'recently'}`;
+    
+    // Add silence duration if agent is active
+    let silenceStr = '';
+    if (typeof agent.activity?.silence_s === 'number' && agent.activity.silence_s > 0) {
+      const s = Math.round(agent.activity.silence_s);
+      silenceStr = s >= 60 ? ` • ${Math.floor(s / 60)}m ${s % 60}s` : ` • ${s}s`;
+    }
+    this.description = `${lifeState}${waitTool}${silenceStr}`;
+
+    const lines: string[] = [
+      `Agent: ${agent.name} (${role})`,
+      `State: ${lifeState}${waitTool}`,
+      agent.harness ? `Harness: ${agent.harness}${agent.effort ? ` (${agent.effort} effort)` : ''}` : '',
+      typeof agent.activity?.silence_s === 'number' ? `Silence: ${Math.round(agent.activity.silence_s)}s` : '',
+      agent.current_task ? `Current Task: ${agent.current_task}` : '',
+      agent.latest_note ? `Latest Note:\n"${agent.latest_note}"` : '',
+      agent.session_log ? `Session Log: ${agent.session_log}` : ''
+    ].filter(Boolean);
+    this.tooltip = lines.join('\n');
 
     if (lifeState === 'failed') {
       this.iconPath = new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed'));
     } else if (lifeState === 'stalled') {
       this.iconPath = new vscode.ThemeIcon('clock', new vscode.ThemeColor('editorWarning.foreground'));
+    } else if (lifeState === 'busy') {
+      this.iconPath = new vscode.ThemeIcon('sync~spin', new vscode.ThemeColor('testing.iconPassed'));
     } else if (lifeState === 'alive' || lifeState === 'idle') {
       this.iconPath = new vscode.ThemeIcon('account', new vscode.ThemeColor('testing.iconPassed'));
     } else {
@@ -173,10 +211,114 @@ export class ActiveHubsTreeProvider implements vscode.TreeDataProvider<HubTreeIt
       // 3. Agents
       const agents = hubData.status.agents || [];
       for (const agent of agents) {
-        items.push(new AgentItem(agent));
+        items.push(new AgentItem(agent, hubData.endpoint, hubData.status));
       }
 
       return items;
+    }
+
+    if (element instanceof AgentItem) {
+      const agent = element.agent;
+      const details: AgentDetailItem[] = [];
+
+      // Latest progress note
+      if (agent.latest_note) {
+        details.push(
+          new AgentDetailItem(
+            'Latest Note',
+            agent.latest_note,
+            'note',
+            `Progress Note:\n${agent.latest_note}`
+          )
+        );
+      }
+
+      // Current task
+      if (agent.current_task) {
+        details.push(
+          new AgentDetailItem(
+            'Task',
+            String(agent.current_task).substring(0, 16) + '...',
+            'checklist',
+            `Task ID: ${agent.current_task}`
+          )
+        );
+      }
+
+      // Tool activity & silence timer
+      const act = agent.activity;
+      if (act) {
+        const lastCall = act.last_call || act.holding || 'idle';
+        const silence = typeof act.silence_s === 'number' ? `${Math.round(act.silence_s)}s` : '';
+        details.push(
+          new AgentDetailItem(
+            'Activity',
+            silence ? `${lastCall} (${silence} silent)` : lastCall,
+            'pulse',
+            `Last call: ${lastCall}\nSilence: ${silence || '0s'}\nHeartbeat: ${Math.round(act.heartbeat_age_s || 0)}s ago`
+          )
+        );
+      }
+
+      // Harness info
+      if (agent.harness) {
+        const modelStr = agent.model && agent.model !== 'unknown' ? ` • ${agent.model}` : '';
+        const effortStr = agent.effort ? ` (${agent.effort})` : '';
+        details.push(
+          new AgentDetailItem(
+            'Harness',
+            `${agent.harness}${modelStr}${effortStr}`,
+            'gear'
+          )
+        );
+      }
+
+      // Action: Follow Log
+      details.push(
+        new AgentDetailItem(
+          'Follow Log in Terminal',
+          'Live view-agent-log stream',
+          'output',
+          'Open live colorized terminal following this agent\'s logs',
+          {
+            command: 'robomate.tailAgentLog',
+            title: 'Follow Log in Terminal',
+            arguments: [element]
+          }
+        )
+      );
+
+      // Action: Resume in Interactive Terminal
+      details.push(
+        new AgentDetailItem(
+          'Resume in Terminal',
+          'agent-launcher --interactive',
+          'terminal',
+          'Resume this agent session in an interactive terminal',
+          {
+            command: 'robomate.openAgentTerminal',
+            title: 'Resume in Terminal',
+            arguments: [element]
+          }
+        )
+      );
+
+      // Action: Ask Agent (Q&A)
+      details.push(
+        new AgentDetailItem(
+          'Ask Agent (Q&A)',
+          'agent-launcher ask',
+          'comment-discussion',
+          'Interrogate this agent without hub tool permissions',
+          {
+            command: 'robomate.askAgent',
+            title: 'Ask Agent (Q&A)',
+            arguments: [element]
+          }
+        )
+      );
+
+      return details;
     }
 
     return [];

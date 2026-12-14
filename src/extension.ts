@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as cp from 'child_process';
-import { ActiveHubsTreeProvider, HubItem, RunInfoItem } from './activeHubsTree';
+import { ActiveHubsTreeProvider, HubItem, RunInfoItem, AgentItem } from './activeHubsTree';
 import { TaskQueueTreeProvider, JiraTaskItem, ForgeTaskItem } from './taskQueueTree';
 import { WorktreeDiffProvider, RobomateGitContentProvider } from './worktreeDiffTree';
 import { MissionControlViewProvider } from './missionControlView';
@@ -712,8 +712,128 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       }
       await costTracker.exportMetricsCsv(client);
+    }),
+
+    vscode.commands.registerCommand('robomate.tailAgentLog', async (item?: any) => {
+      const resolved = await resolveAgentAndPaths(item);
+      if (!resolved) {
+        return;
+      }
+      const { agentName, runDir, checkoutPath } = resolved;
+      const termName = `Robomate: Log (${agentName})`;
+      let term = vscode.window.terminals.find((t) => t.name === termName);
+      if (!term) {
+        term = vscode.window.createTerminal({
+          name: termName,
+          cwd: runDir
+        });
+      }
+      term.show();
+      term.sendText(`uv run --project "${checkoutPath}" python "${path.join(checkoutPath, 'scripts', 'view-agent-log.py')}" --run-dir "${runDir}" ${agentName} --follow --hide-waits`);
+      vscode.window.showInformationMessage(`Following ${agentName}'s log in terminal...`);
+    }),
+
+    vscode.commands.registerCommand('robomate.openAgentTerminal', async (item?: any) => {
+      const resolved = await resolveAgentAndPaths(item);
+      if (!resolved) {
+        return;
+      }
+      const { agentName, runDir, checkoutPath, hubCheckout } = resolved;
+      const termName = `Robomate: ${agentName} (Interactive)`;
+      let term = vscode.window.terminals.find((t) => t.name === termName);
+      if (!term) {
+        term = vscode.window.createTerminal({
+          name: termName,
+          cwd: runDir
+        });
+      }
+      term.show();
+      term.sendText(`uv run --project "${checkoutPath}" python "${path.join(checkoutPath, 'scripts', 'agent-launcher.py')}" resume ${agentName} --hub "${hubCheckout}" --interactive`);
+      vscode.window.showInformationMessage(`Resumed ${agentName} in interactive terminal.`);
+    }),
+
+    vscode.commands.registerCommand('robomate.askAgent', async (item?: any) => {
+      const resolved = await resolveAgentAndPaths(item);
+      if (!resolved) {
+        return;
+      }
+      const { agentName, runDir, checkoutPath, hubCheckout } = resolved;
+      const termName = `Robomate: Ask ${agentName}`;
+      let term = vscode.window.terminals.find((t) => t.name === termName);
+      if (!term) {
+        term = vscode.window.createTerminal({
+          name: termName,
+          cwd: runDir
+        });
+      }
+      term.show();
+      term.sendText(`uv run --project "${checkoutPath}" python "${path.join(checkoutPath, 'scripts', 'agent-launcher.py')}" ask ${agentName} --hub "${hubCheckout}"`);
+      vscode.window.showInformationMessage(`Opened Q&A session with ${agentName}.`);
     })
   );
+}
+
+async function resolveAgentAndPaths(item?: any): Promise<{ agentName: string; runDir: string; checkoutPath: string; hubCheckout: string } | undefined> {
+  const pathsConfig = vscode.workspace.getConfiguration('robomate.paths');
+  const checkoutPath = pathsConfig.get<string>('checkoutPath') || 'C:\\workspace\\robomate';
+
+  let agentName = '';
+  let endpoint = activeStreamingClient?.endpoint;
+  let status: any;
+
+  if (item instanceof AgentItem || (item && item.agent && item.agent.name)) {
+    agentName = item.agent.name;
+    if (item.endpoint) {
+      endpoint = item.endpoint;
+    }
+    if (item.status) {
+      status = item.status;
+    }
+  } else if (typeof item === 'string') {
+    agentName = item;
+  }
+
+  if (!agentName) {
+    const pick = await vscode.window.showQuickPick(['bob (Implementer)', 'alice (Orchestrator)', 'charlie (Reviewer)'], {
+      placeHolder: 'Select an agent'
+    });
+    if (!pick) {
+      return undefined;
+    }
+    agentName = pick.split(' ')[0];
+  }
+
+  const hubCheckout = endpoint?.checkout || endpoint?.repo_root || status?.checkout || status?.repo_root || 'C:\\workspace';
+  
+  // Resolve runDir (parent of checkout or state_dir)
+  let runDir = path.dirname(hubCheckout);
+  if (endpoint?.state_dir) {
+    const candidate = path.dirname(path.dirname(path.dirname(endpoint.state_dir)));
+    if (fs.existsSync(path.join(candidate, 'logs'))) {
+      runDir = candidate;
+    }
+  }
+  if (!fs.existsSync(path.join(runDir, 'logs'))) {
+    // If not found yet, check parent runs directory
+    const runParentDir = pathsConfig.get<string>('runParentDir') || 'C:\\workspace\\runs';
+    const activeRunId = status?.run_id || status?.workflow?.run_id;
+    if (activeRunId && fs.existsSync(runParentDir)) {
+      try {
+        const subdirs = fs.readdirSync(runParentDir);
+        for (const sub of subdirs) {
+          const candidate = path.join(runParentDir, sub);
+          if (fs.existsSync(path.join(candidate, 'logs', `${agentName}.log`))) {
+            runDir = candidate;
+            break;
+          }
+        }
+      } catch {
+        // Fall back to runDir
+      }
+    }
+  }
+
+  return { agentName, runDir, checkoutPath, hubCheckout };
 }
 
 export function deactivate(): void {
