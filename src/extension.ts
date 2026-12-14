@@ -3,13 +3,22 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as cp from 'child_process';
 import { ActiveHubsTreeProvider, HubItem, RunInfoItem, AgentItem } from './activeHubsTree';
-import { TaskQueueTreeProvider, JiraTaskItem, ForgeTaskItem } from './taskQueueTree';
+import { TaskQueueTreeProvider, JiraTaskItem, ForgeTaskItem, EmptyQueueItem, ActionQueueItem } from './taskQueueTree';
 import { WorktreeDiffProvider, RobomateGitContentProvider } from './worktreeDiffTree';
 import { MissionControlViewProvider } from './missionControlView';
 import { SowLauncherPanel } from './sowLauncherPanel';
 import { EnterpriseForgeService } from './forgeService';
 import { CostTrackerService } from './costTracker';
 import { HubEndpoint, OperatorQuestion, RobomateHubClient, discoverLocalHubs } from './hubClient';
+
+export {
+  EnterpriseForgeService,
+  TaskQueueTreeProvider,
+  JiraTaskItem,
+  ForgeTaskItem,
+  EmptyQueueItem,
+  ActionQueueItem
+};
 
 async function parseStatementMarkdown(filePath: string): Promise<any> {
   try {

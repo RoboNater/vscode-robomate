@@ -3,7 +3,44 @@ import * as path from 'path';
 import * as fs from 'fs/promises';
 import { EnterpriseForgeService, ForgeIssueSummary, JiraIssueSummary } from './forgeService';
 
-export type TaskQueueTreeItem = CategoryItem | JiraTaskItem | ForgeTaskItem | StatementFileItem;
+export type TaskQueueTreeItem =
+  | CategoryItem
+  | JiraTaskItem
+  | ForgeTaskItem
+  | StatementFileItem
+  | EmptyQueueItem
+  | ActionQueueItem;
+
+export class EmptyQueueItem extends vscode.TreeItem {
+  constructor(public readonly message: string = 'No assigned issues') {
+    super(message, vscode.TreeItemCollapsibleState.None);
+    this.contextValue = 'emptyQueueItem';
+    this.iconPath = new vscode.ThemeIcon('check', new vscode.ThemeColor('disabledForeground'));
+    this.tooltip = message;
+  }
+}
+
+export class ActionQueueItem extends vscode.TreeItem {
+  constructor(
+    public readonly message: string,
+    public readonly actionLabel?: string,
+    command?: vscode.Command,
+    isWarning = false
+  ) {
+    super(message, vscode.TreeItemCollapsibleState.None);
+    this.contextValue = 'actionQueueItem';
+    this.description = actionLabel;
+    this.tooltip = message;
+    if (isWarning) {
+      this.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground'));
+    } else {
+      this.iconPath = new vscode.ThemeIcon('info', new vscode.ThemeColor('textLink.foreground'));
+    }
+    if (command) {
+      this.command = command;
+    }
+  }
+}
 
 export class CategoryItem extends vscode.TreeItem {
   constructor(
@@ -30,10 +67,14 @@ export class JiraTaskItem extends vscode.TreeItem {
     this.contextValue = 'jiraIssue';
     this.description = issue.status;
     const urlStr = issue.url ? `\nURL: ${issue.url}` : '';
-    this.tooltip = `${issue.key}: ${issue.summary}\nPriority: ${issue.priority}\nStatus: ${issue.status}\nParent: ${issue.parentKey || 'none'}${urlStr}`;
+    const parentStr = issue.parentKey ? `\nParent: ${issue.parentKey}` : '';
+    this.tooltip = `${issue.key}: ${issue.summary}\nPriority: ${issue.priority}\nStatus: ${issue.status}${parentStr}${urlStr}`;
 
-    if (issue.priority.toLowerCase() === 'high' || issue.priority.toLowerCase() === 'highest') {
+    const p = (issue.priority || '').toLowerCase();
+    if (p === 'high' || p === 'highest') {
       this.iconPath = new vscode.ThemeIcon('arrow-up', new vscode.ThemeColor('problemsWarningIcon.foreground'));
+    } else if (p === 'low' || p === 'lowest' || p === 'minor') {
+      this.iconPath = new vscode.ThemeIcon('arrow-down', new vscode.ThemeColor('disabledForeground'));
     } else {
       this.iconPath = new vscode.ThemeIcon('issue-opened');
     }
@@ -67,7 +108,9 @@ export class ForgeTaskItem extends vscode.TreeItem {
         summary: issue.title,
         description: issue.description,
         status: issue.status,
-        url: issue.url
+        url: issue.url,
+        forge: issue.forge,
+        repository: issue.projectPath
       }]
     };
   }
@@ -123,27 +166,60 @@ export class TaskQueueTreeProvider implements vscode.TreeDataProvider<TaskQueueT
       if (element.categoryType === 'jira') {
         try {
           this.cachedJiraIssues = await this.forgeService.fetchAssignedJiraIssues();
+          if (this.cachedJiraIssues.length === 0) {
+            return [new EmptyQueueItem('No issues assigned in Jira')];
+          }
           return this.cachedJiraIssues.map((issue) => new JiraTaskItem(issue));
-        } catch {
-          return [];
+        } catch (err: any) {
+          const msg = err.message || 'Failed to fetch Jira issues';
+          return [
+            new ActionQueueItem(
+              msg,
+              'Configure PAT',
+              { command: 'robomate.configureTokens', title: 'Configure Jira PAT' },
+              true
+            )
+          ];
         }
       }
 
       if (element.categoryType === 'gitlab') {
         try {
           this.cachedGitLabIssues = await this.forgeService.fetchAssignedGitLabIssues();
+          if (this.cachedGitLabIssues.length === 0) {
+            return [new EmptyQueueItem('No issues assigned in GitLab')];
+          }
           return this.cachedGitLabIssues.map((issue) => new ForgeTaskItem(issue));
-        } catch {
-          return [];
+        } catch (err: any) {
+          const msg = err.message || 'Failed to fetch GitLab issues';
+          return [
+            new ActionQueueItem(
+              msg,
+              'Configure PAT',
+              { command: 'robomate.configureTokens', title: 'Configure GitLab PAT' },
+              true
+            )
+          ];
         }
       }
 
       if (element.categoryType === 'github') {
         try {
           this.cachedGitHubIssues = await this.forgeService.fetchAssignedGitHubIssues();
+          if (this.cachedGitHubIssues.length === 0) {
+            return [new EmptyQueueItem('No issues assigned in GitHub')];
+          }
           return this.cachedGitHubIssues.map((issue) => new ForgeTaskItem(issue));
-        } catch {
-          return [];
+        } catch (err: any) {
+          const msg = err.message || 'Failed to fetch GitHub issues';
+          return [
+            new ActionQueueItem(
+              msg,
+              'Configure Token',
+              { command: 'robomate.configureTokens', title: 'Configure GitHub Token' },
+              true
+            )
+          ];
         }
       }
 
@@ -179,6 +255,15 @@ export class TaskQueueTreeProvider implements vscode.TreeDataProvider<TaskQueueT
           } catch {
             // Ignore
           }
+        }
+
+        if (items.length === 0) {
+          return [
+            new ActionQueueItem('No SOW draft files found (*-statement.md)', 'Create SOW Draft', {
+              command: 'robomate.createSowDraft',
+              title: 'Create SOW Draft File'
+            })
+          ];
         }
 
         return items;

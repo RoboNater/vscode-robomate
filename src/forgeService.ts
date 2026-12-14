@@ -37,6 +37,7 @@ export function gitOriginToWebUrl(origin: string): string {
 export class EnterpriseForgeService {
   public static readonly JIRA_PAT_KEY = 'robomate.secrets.jiraPat';
   public static readonly GITLAB_PAT_KEY = 'robomate.secrets.gitlabPat';
+  public static readonly GITHUB_PAT_KEY = 'robomate.secrets.githubPat';
 
   constructor(private readonly secrets: vscode.SecretStorage) {}
 
@@ -106,72 +107,155 @@ export class EnterpriseForgeService {
       await this.secrets.store(EnterpriseForgeService.GITLAB_PAT_KEY, gitlabToken.trim());
     }
 
+    const githubToken = await vscode.window.showInputBox({
+      title: 'Robomate: GitHub Personal Access Token',
+      prompt: 'Enter your GitHub PAT (repo scope, optional if GitHub CLI gh is authenticated)',
+      password: true,
+      ignoreFocusOut: true
+    });
+    if (githubToken !== undefined && githubToken.trim().length > 0) {
+      await this.secrets.store(EnterpriseForgeService.GITHUB_PAT_KEY, githubToken.trim());
+    }
+
     vscode.window.showInformationMessage('Robomate corporate credentials saved securely to SecretStorage.');
   }
 
   public async getJiraPat(): Promise<string | undefined> {
-    return this.secrets.get(EnterpriseForgeService.JIRA_PAT_KEY);
+    const fromSecret = await this.secrets.get(EnterpriseForgeService.JIRA_PAT_KEY);
+    if (fromSecret?.trim()) {
+      return fromSecret.trim();
+    }
+    const fromEnv =
+      process.env.JIRA_PERSONAL_TOKEN ||
+      process.env.JIRA_PAT ||
+      process.env.JIRA_TOKEN ||
+      process.env.JIRA_API_TOKEN;
+    if (fromEnv?.trim()) {
+      return fromEnv.trim();
+    }
+    const config = vscode.workspace.getConfiguration('robomate.integrations');
+    const fromConfig = config.get<string>('jiraPat');
+    if (fromConfig?.trim()) {
+      return fromConfig.trim();
+    }
+    return undefined;
   }
 
   public async getGitLabPat(): Promise<string | undefined> {
-    return this.secrets.get(EnterpriseForgeService.GITLAB_PAT_KEY);
+    const fromSecret = await this.secrets.get(EnterpriseForgeService.GITLAB_PAT_KEY);
+    if (fromSecret?.trim()) {
+      return fromSecret.trim();
+    }
+    const fromEnv =
+      process.env.GITLAB_PERSONAL_ACCESS_TOKEN ||
+      process.env.GITLAB_TOKEN ||
+      process.env.GITLAB_PAT;
+    if (fromEnv?.trim()) {
+      return fromEnv.trim();
+    }
+    const config = vscode.workspace.getConfiguration('robomate.integrations');
+    const fromConfig = config.get<string>('gitlabPat');
+    if (fromConfig?.trim()) {
+      return fromConfig.trim();
+    }
+    return undefined;
+  }
+
+  public async getGitHubPat(): Promise<string | undefined> {
+    const fromSecret = await this.secrets.get(EnterpriseForgeService.GITHUB_PAT_KEY);
+    if (fromSecret?.trim()) {
+      return fromSecret.trim();
+    }
+    const fromEnv =
+      process.env.GITHUB_TOKEN ||
+      process.env.GH_TOKEN ||
+      process.env.GITHUB_PAT;
+    if (fromEnv?.trim()) {
+      return fromEnv.trim();
+    }
+    const config = vscode.workspace.getConfiguration('robomate.integrations');
+    const fromConfig = config.get<string>('githubPat');
+    if (fromConfig?.trim()) {
+      return fromConfig.trim();
+    }
+    return undefined;
   }
 
   public async fetchAssignedJiraIssues(projectKey?: string): Promise<JiraIssueSummary[]> {
-    const config = vscode.workspace.getConfiguration('robomate.integrations');
-    const baseUrl = (config.get<string>('jiraUrl') || 'https://lmco-jiradc.us.lmco.com:8443').replace(/\/$/, '');
-    const project = projectKey || config.get<string>('defaultProject') || 'RTR';
+    const baseUrl = this.getJiraBaseUrl();
     const pat = await this.getJiraPat();
 
     if (!pat) {
-      // Return sample/cached known issues from workspace context when offline or unconfigured
-      return this.getFallbackIssues();
+      throw new Error('Jira PAT not configured. Please set JIRA_PERSONAL_TOKEN or run "Robomate: Configure Jira & Forge PATs".');
     }
 
-    try {
-      const jql = encodeURIComponent(
-        `project = "${project}" AND assignee = currentUser() AND status in ("To Do", "Ready", "In Progress", "Open") ORDER BY updated DESC`
-      );
+    let jqlQuery = 'assignee = currentUser() AND resolution = Unresolved';
+    if (projectKey && projectKey.trim()) {
+      jqlQuery = `project = "${projectKey.trim()}" AND ${jqlQuery}`;
+    }
+    jqlQuery += ' ORDER BY updated DESC';
 
-      const res = await fetch(`${baseUrl}/rest/api/2/search?jql=${jql}&maxResults=25`, {
+    const res = await fetch(
+      `${baseUrl}/rest/api/2/search?jql=${encodeURIComponent(jqlQuery)}&maxResults=50&fields=summary,description,status,priority,parent,project,customfield_11500`,
+      {
         headers: {
           Authorization: `Bearer ${pat}`,
           Accept: 'application/json'
         },
-        signal: AbortSignal.timeout(5000)
-      });
+        signal: AbortSignal.timeout(8000)
+      }
+    );
 
-      if (!res.ok) {
-        throw new Error(`Jira DC API error HTTP ${res.status}: ${res.statusText}`);
+    if (!res.ok) {
+      throw new Error(`Jira DC API error HTTP ${res.status}: ${res.statusText}`);
+    }
+
+    const data = (await res.json()) as {
+      issues?: Array<{
+        key: string;
+        fields: {
+          summary?: string;
+          description?: any;
+          status?: { name: string };
+          priority?: { name: string };
+          parent?: { key: string; fields?: { summary?: string } };
+          customfield_11500?: string;
+        };
+      }>;
+    };
+
+    if (!data.issues || !Array.isArray(data.issues)) {
+      return [];
+    }
+
+    return data.issues.map((item) => {
+      let desc = '';
+      if (typeof item.fields?.description === 'string') {
+        desc = item.fields.description;
+      } else if (item.fields?.description && typeof item.fields.description === 'object') {
+        try {
+          desc = JSON.stringify(item.fields.description);
+        } catch {
+          desc = '';
+        }
       }
 
-      const data = (await res.json()) as {
-        issues: Array<{
-          key: string;
-          fields: {
-            summary: string;
-            description?: string;
-            status?: { name: string };
-            priority?: { name: string };
-            parent?: { key: string; fields?: { summary: string } };
-          };
-        }>;
-      };
+      const parentKey =
+        item.fields?.parent?.key ||
+        (typeof item.fields?.customfield_11500 === 'string' ? item.fields.customfield_11500 : undefined);
+      const parentSummary = item.fields?.parent?.fields?.summary;
 
-      return data.issues.map((item) => ({
+      return {
         key: item.key,
-        summary: item.fields.summary,
-        description: item.fields.description || '',
-        status: item.fields.status?.name || 'Open',
-        priority: item.fields.priority?.name || 'Medium',
+        summary: item.fields?.summary || item.key,
+        description: desc,
+        status: item.fields?.status?.name || 'Open',
+        priority: item.fields?.priority?.name || 'Medium',
         url: this.getJiraIssueUrl(item.key),
-        parentKey: item.fields.parent?.key,
-        parentSummary: item.fields.parent?.fields?.summary
-      }));
-    } catch (err: unknown) {
-      // Return offline fallback with error note
-      return this.getFallbackIssues();
-    }
+        parentKey,
+        parentSummary
+      };
+    });
   }
 
   public async fetchGitLabBranches(projectPath: string): Promise<string[]> {
@@ -214,76 +298,119 @@ export class EnterpriseForgeService {
     const pat = await this.getGitLabPat();
 
     if (!pat) {
-      return this.getFallbackGitLabIssues();
+      throw new Error('GitLab PAT not configured. Please set GITLAB_PERSONAL_ACCESS_TOKEN or run "Robomate: Configure Jira & Forge PATs".');
     }
 
-    try {
-      const res = await fetch(`${baseUrl}/api/v4/issues?scope=assigned_to_me&state=opened&per_page=25`, {
-        headers: {
-          'PRIVATE-TOKEN': pat,
-          Accept: 'application/json'
-        },
-        signal: AbortSignal.timeout(5000)
-      });
+    const res = await fetch(`${baseUrl}/api/v4/issues?scope=assigned_to_me&state=opened&per_page=50`, {
+      headers: {
+        'PRIVATE-TOKEN': pat,
+        Accept: 'application/json'
+      },
+      signal: AbortSignal.timeout(8000)
+    });
 
-      if (!res.ok) {
-        throw new Error(`GitLab API error HTTP ${res.status}: ${res.statusText}`);
-      }
-
-      const data = (await res.json()) as Array<{
-        id: number;
-        iid: number;
-        title: string;
-        description?: string;
-        state: string;
-        web_url: string;
-        references?: { full?: string };
-      }>;
-
-      return data.map((item) => ({
-        key: item.references?.full || `GL#${item.iid}`,
-        title: item.title,
-        description: item.description || '',
-        status: item.state === 'opened' ? 'Open' : item.state,
-        forge: 'gitlab' as const,
-        url: item.web_url,
-        projectPath: item.references?.full?.split('#')[0]
-      }));
-    } catch {
-      return this.getFallbackGitLabIssues();
+    if (!res.ok) {
+      throw new Error(`GitLab API error HTTP ${res.status}: ${res.statusText}`);
     }
+
+    const data = (await res.json()) as Array<{
+      id: number;
+      iid: number;
+      title: string;
+      description?: string;
+      state: string;
+      web_url: string;
+      references?: { full?: string; relative?: string; short?: string };
+    }>;
+
+    if (!Array.isArray(data)) {
+      return [];
+    }
+
+    return data.map((item) => ({
+      key: item.references?.full || item.references?.relative || `GL#${item.iid}`,
+      title: item.title,
+      description: item.description || '',
+      status: item.state === 'opened' ? 'Open' : item.state,
+      forge: 'gitlab' as const,
+      url: item.web_url,
+      projectPath: item.references?.full ? item.references.full.split('#')[0] : undefined
+    }));
   }
 
   public async fetchAssignedGitHubIssues(): Promise<ForgeIssueSummary[]> {
+    // 1. Try gh CLI search first if authenticated
     try {
       const { exec } = await import('child_process');
       const { promisify } = await import('util');
       const execAsync = promisify(exec);
-      const { stdout } = await execAsync('gh issue list --state open --limit 25 --json number,title,body,state,url', {
-        timeout: 5000,
-        windowsHide: true
-      });
+      const { stdout } = await execAsync(
+        'gh search issues --assignee=@me --state=open --limit 25 --json number,title,body,state,url,repository',
+        {
+          timeout: 8000,
+          windowsHide: true
+        }
+      );
       const items = JSON.parse(stdout) as Array<{
         number: number;
         title: string;
         body?: string;
         state: string;
         url: string;
+        repository?: { nameWithOwner?: string };
       }>;
-      if (Array.isArray(items) && items.length > 0) {
+      if (Array.isArray(items)) {
         return items.map((i) => ({
-          key: `#${i.number}`,
+          key: i.repository?.nameWithOwner ? `${i.repository.nameWithOwner}#${i.number}` : `#${i.number}`,
           title: i.title,
           description: i.body || '',
           status: i.state.toLowerCase() === 'open' ? 'Open' : i.state,
           forge: 'github' as const,
-          url: i.url
+          url: i.url,
+          projectPath: i.repository?.nameWithOwner
         }));
       }
     } catch {
-      // Fall through to fallback
+      // gh CLI failed or not available, fallback to REST API
     }
-    return this.getFallbackGitHubIssues();
+
+    // 2. Try GitHub REST API with PAT
+    const pat = await this.getGitHubPat();
+    if (pat) {
+      const baseUrl = this.getGitHubBaseUrl();
+      const apiUrl = baseUrl === 'https://github.com' ? 'https://api.github.com' : `${baseUrl}/api/v3`;
+      const res = await fetch(`${apiUrl}/user/issues?filter=assigned&state=open&per_page=25`, {
+        headers: {
+          Authorization: `Bearer ${pat}`,
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'vscode-robomate'
+        },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (res.ok) {
+        const data = (await res.json()) as Array<{
+          number: number;
+          title: string;
+          body?: string;
+          state: string;
+          html_url: string;
+          repository?: { full_name?: string };
+        }>;
+        if (Array.isArray(data)) {
+          return data.map((i) => ({
+            key: i.repository?.full_name ? `${i.repository.full_name}#${i.number}` : `#${i.number}`,
+            title: i.title,
+            description: i.body || '',
+            status: i.state.toLowerCase() === 'open' ? 'Open' : i.state,
+            forge: 'github' as const,
+            url: i.html_url,
+            projectPath: i.repository?.full_name
+          }));
+        }
+      }
+    }
+
+    throw new Error('GitHub not authenticated. Please run "gh auth login" or configure a GitHub PAT.');
   }
 
   public async getAllAvailableTaskPicks(): Promise<Array<vscode.QuickPickItem & { url?: string }>> {

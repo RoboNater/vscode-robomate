@@ -186,6 +186,16 @@
           "command": "robomate.openSowLauncher",
           "when": "view == robomate.taskQueue",
           "group": "navigation@2"
+        },
+        {
+          "command": "robomate.refreshHubs",
+          "when": "view == robomate.taskQueue",
+          "group": "navigation@3"
+        },
+        {
+          "command": "robomate.configureTokens",
+          "when": "view == robomate.taskQueue",
+          "group": "navigation@4"
         }
       ],
       "view/item/context": [
@@ -603,6 +613,21 @@
           "type": "string",
           "default": "RTR",
           "description": "Default Jira project key for task queries (e.g. RTR)."
+        },
+        "robomate.integrations.jiraPat": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Jira Personal Access Token override (fallback if not in SecretStorage or environment)."
+        },
+        "robomate.integrations.gitlabPat": {
+          "type": "string",
+          "default": "",
+          "description": "Optional GitLab Personal Access Token override (fallback if not in SecretStorage or environment)."
+        },
+        "robomate.integrations.githubPat": {
+          "type": "string",
+          "default": "",
+          "description": "Optional GitHub Personal Access Token override (fallback if not in SecretStorage, gh CLI, or environment)."
         },
         "robomate.tracking.dailyCreditLimit": {
           "type": "number",
