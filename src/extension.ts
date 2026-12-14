@@ -144,9 +144,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const checkout = pathsConfig.get<string>('checkoutPath') || 'C:\\workspace\\robomate';
       const corpScript = 'C:\\workspace\\robomate-corp\\bin\\robomate.cmd';
 
-      const hubName = item instanceof HubItem ? item.endpoint.name : undefined;
-      const term = vscode.window.createTerminal(hubName ? `Robomate Hub: ${hubName}` : 'Robomate Hub');
-      term.show();
+      let targetDir: string | undefined;
+      let hubName: string | undefined;
+      if (item instanceof HubItem) {
+        hubName = item.endpoint.name;
+        targetDir = item.endpoint.checkout || item.endpoint.repo_root;
+      }
+      if (!targetDir) {
+        targetDir = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || 'C:\\workspace';
+      }
 
       let useCorp = false;
       try {
@@ -156,13 +162,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         useCorp = false;
       }
 
+      const term = vscode.window.createTerminal({
+        name: hubName ? `Robomate Hub: ${hubName}` : 'Robomate Hub',
+        cwd: targetDir
+      });
+      term.show();
+
       if (useCorp) {
-        term.sendText(`"${corpScript}" up${hubName ? ` --hub "${hubName}"` : ''}`);
+        term.sendText(`"${corpScript}" up`);
       } else {
-        term.sendText(`uv run --locked --project "${checkout}" robomate up${hubName ? ` --hub "${hubName}"` : ''}`);
+        term.sendText(`uv run --locked --project "${checkout}" robomate up`);
       }
 
-      vscode.window.showInformationMessage('Starting Robomate Hub in Terminal...');
+      vscode.window.showInformationMessage(`Starting Robomate Hub${hubName ? ` '${hubName}'` : ''} in Terminal...`);
       setTimeout(() => syncActiveHubs(), 3000);
     }),
 
@@ -172,7 +184,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const corpScript = 'C:\\workspace\\robomate-corp\\bin\\robomate.cmd';
 
       const hubName = item instanceof HubItem ? item.endpoint.name : undefined;
-      const term = vscode.window.createTerminal('Robomate CLI');
+      const targetDir = (item instanceof HubItem && (item.endpoint.checkout || item.endpoint.repo_root))
+        ? (item.endpoint.checkout || item.endpoint.repo_root)
+        : (vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || 'C:\\workspace');
+
+      const term = vscode.window.createTerminal({
+        name: 'Robomate CLI',
+        cwd: targetDir
+      });
       term.show();
 
       let useCorp = false;
@@ -189,7 +208,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         term.sendText(`uv run --locked --project "${checkout}" robomate down${hubName ? ` --hub "${hubName}"` : ''}`);
       }
 
-      vscode.window.showInformationMessage(`Stopping Robomate Hub${hubName ? ` ${hubName}` : ''}...`);
+      vscode.window.showInformationMessage(`Stopping Robomate Hub${hubName ? ` '${hubName}'` : ''}...`);
       setTimeout(() => syncActiveHubs(), 2500);
     }),
 
