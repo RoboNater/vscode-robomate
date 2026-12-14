@@ -188,10 +188,25 @@
     "configuration": {
       "title": "Robomate",
       "properties": {
+        "robomate.paths.checkoutPath": {
+          "type": "string",
+          "default": "C:\\workspace\\robomate",
+          "description": "Path to the Robomate source checkout (maps to ROBOMATE_ACTIVE / --project)."
+        },
+        "robomate.paths.runParentDir": {
+          "type": "string",
+          "default": "C:/workspace/runs",
+          "description": "Parent directory where run worktrees and logs are placed."
+        },
+        "robomate.paths.laneTmpRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Optional short root path for lane temp directories (avoids socket path limits on Windows)."
+        },
         "robomate.hub.portRangeStart": {
           "type": "number",
           "default": 8420,
-          "description": "Starting local port for discovering active Robomate hubs."
+          "description": "Starting local port for discovering and binding Robomate hubs."
         },
         "robomate.agents.orchestrator.harness": {
           "type": "string",
@@ -202,8 +217,25 @@
             "antigravity",
             "devin"
           ],
-          "default": "codex",
+          "default": "claude-code",
           "description": "Agent harness for Alice (Orchestrator)."
+        },
+        "robomate.agents.orchestrator.model": {
+          "type": "string",
+          "default": "claude-3-7-sonnet",
+          "description": "Model override for Alice (Orchestrator)."
+        },
+        "robomate.agents.orchestrator.effort": {
+          "type": "string",
+          "enum": [
+            "",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": "medium",
+          "description": "Effort level for Alice (Orchestrator)."
         },
         "robomate.agents.implementer.harness": {
           "type": "string",
@@ -217,6 +249,22 @@
           "default": "codex",
           "description": "Agent harness for Bob (Implementer)."
         },
+        "robomate.agents.implementer.model": {
+          "type": "string",
+          "default": "gpt-5",
+          "description": "Model override for Bob (Implementer)."
+        },
+        "robomate.agents.implementer.effort": {
+          "type": "string",
+          "enum": [
+            "",
+            "low",
+            "medium",
+            "high"
+          ],
+          "default": "medium",
+          "description": "Effort level for Bob (Implementer)."
+        },
         "robomate.agents.reviewer.harness": {
           "type": "string",
           "enum": [
@@ -226,13 +274,105 @@
             "antigravity",
             "devin"
           ],
-          "default": "codex",
+          "default": "claude-code",
           "description": "Agent harness for Charlie (Reviewer)."
         },
-        "robomate.policy.enforceHeterogeneousReview": {
+        "robomate.agents.reviewer.model": {
+          "type": "string",
+          "default": "claude-3-7-sonnet",
+          "description": "Model override for Charlie (Reviewer)."
+        },
+        "robomate.agents.reviewer.effort": {
+          "type": "string",
+          "enum": [
+            "",
+            "low",
+            "medium",
+            "high"
+          ],
+          "default": "medium",
+          "description": "Effort level for Charlie (Reviewer)."
+        },
+        "robomate.agents.doctor.settingsFrom": {
+          "type": "string",
+          "enum": [
+            "bob",
+            "alice",
+            "charlie",
+            "none"
+          ],
+          "default": "bob",
+          "description": "Denise (Doctor) inherits harness and model settings from this agent."
+        },
+        "robomate.agents.doctor.harness": {
+          "type": "string",
+          "enum": [
+            "",
+            "claude",
+            "codex",
+            "opencode",
+            "antigravity"
+          ],
+          "default": "",
+          "description": "Override harness for Denise (Doctor)."
+        },
+        "robomate.agents.doctor.model": {
+          "type": "string",
+          "default": "",
+          "description": "Override model for Denise (Doctor)."
+        },
+        "robomate.agents.doctor.effort": {
+          "type": "string",
+          "default": "",
+          "description": "Override effort for Denise (Doctor)."
+        },
+        "robomate.agents.doctor.cleanLogin": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use a clean per-run profile/login for Denise."
+        },
+        "robomate.execution.runtime": {
+          "type": "string",
+          "enum": [
+            "devcontainer",
+            "host"
+          ],
+          "default": "devcontainer",
+          "description": "Default execution environment for agent test/build runs."
+        },
+        "robomate.execution.autoStart": {
           "type": "boolean",
           "default": true,
-          "description": "Require Reviewer (Charlie) to use a different model family than Implementer (Bob)."
+          "description": "Automatically launch agent harness processes (false prints manual commands)."
+        },
+        "robomate.execution.pytestWorkers": {
+          "type": "number",
+          "default": 4,
+          "description": "Workers per pytest -n auto run in agent worktrees (0 uses CPU count)."
+        },
+        "robomate.execution.workspaceSetup": {
+          "type": "string",
+          "default": "auto",
+          "description": "Agent worktree setup mode: 'auto' syncs uv, 'none' disables, or a shell command."
+        },
+        "robomate.execution.maxResumes": {
+          "type": "number",
+          "default": 32,
+          "description": "Maximum recovery resumes for a crashed agent launcher (-1 is unlimited)."
+        },
+        "robomate.execution.joinWindowSeconds": {
+          "type": "number",
+          "default": 120,
+          "description": "Maximum seconds for the agent team to join the hub before startup fails."
+        },
+        "robomate.policy.deliver": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "pr"
+          ],
+          "default": "merge",
+          "description": "Delivery policy: 'merge' auto-merges when approved; 'pr' leaves the PR open."
         },
         "robomate.policy.mergeMethod": {
           "type": "string",
@@ -254,6 +394,100 @@
           "default": 3,
           "description": "Maximum review feedback cycles between Implementer and Reviewer."
         },
+        "robomate.policy.maxWallMinutes": {
+          "type": "number",
+          "default": 180,
+          "description": "Maximum total wall clock minutes for a run before aborting."
+        },
+        "robomate.policy.stallAfterMinutes": {
+          "type": "number",
+          "default": 20,
+          "description": "Minutes of agent silence before the hub flags a stalled agent."
+        },
+        "robomate.policy.onDone": {
+          "type": "string",
+          "enum": [
+            "release",
+            "standby"
+          ],
+          "default": "release",
+          "description": "Action when run completes: 'release' frees agents; 'standby' keeps them running."
+        },
+        "robomate.policy.reservations": {
+          "type": "string",
+          "default": "409",
+          "description": "Issue number for shared counter reservations (e.g. 409)."
+        },
+        "robomate.policy.enforceHeterogeneousReview": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require Reviewer (Charlie) to use a different harness than Implementer (Bob)."
+        },
+        "robomate.policy.reviewerProviderDiffers": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require Reviewer to use a different LLM provider (e.g. Anthropic vs OpenAI) than Implementer."
+        },
+        "robomate.postRun.mode": {
+          "type": "string",
+          "enum": [
+            "off",
+            "auto"
+          ],
+          "default": "auto",
+          "description": "Post-run automated review mode ('auto' triggers offline review after shutdown)."
+        },
+        "robomate.postRun.agent": {
+          "type": "string",
+          "enum": [
+            "fresh",
+            "charlie",
+            "alice",
+            "bob"
+          ],
+          "default": "fresh",
+          "description": "Reviewer persona/conversation for post-run review ('fresh' starts clean review)."
+        },
+        "robomate.postRun.harness": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "opencode"
+          ],
+          "default": "claude",
+          "description": "Harness for fresh post-run reviewer."
+        },
+        "robomate.postRun.model": {
+          "type": "string",
+          "default": "claude-opus-5-5",
+          "description": "Model override for fresh post-run reviewer."
+        },
+        "robomate.postRun.effort": {
+          "type": "string",
+          "default": "medium",
+          "description": "Effort level for fresh post-run reviewer."
+        },
+        "robomate.postRun.lessonsIssue": {
+          "type": "string",
+          "default": "3",
+          "description": "Issue number for lessons-learned cross-checks."
+        },
+        "robomate.postRun.nitsIssue": {
+          "type": "string",
+          "default": "4",
+          "description": "Issue number for minor nits."
+        },
+        "robomate.postRun.liveValidationIssue": {
+          "type": "string",
+          "default": "800",
+          "description": "Issue number for live validation evidence."
+        },
+        "robomate.postRun.timeoutSeconds": {
+          "type": "number",
+          "default": 1800,
+          "description": "Time limit in seconds for post-run review."
+        },
         "robomate.integrations.jiraUrl": {
           "type": "string",
           "default": "https://lmco-jiradc.us.lmco.com:8443",
@@ -273,15 +507,6 @@
           "type": "string",
           "default": "RTR",
           "description": "Default Jira project key for task queries (e.g. RTR)."
-        },
-        "robomate.execution.runtime": {
-          "type": "string",
-          "enum": [
-            "devcontainer",
-            "host"
-          ],
-          "default": "devcontainer",
-          "description": "Default execution environment for agent test/build runs."
         },
         "robomate.tracking.dailyCreditLimit": {
           "type": "number",
