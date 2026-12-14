@@ -299,6 +299,146 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       taskQueueProvider.refresh();
     }),
 
+    vscode.commands.registerCommand('robomate.createSowDraft', async (item?: any) => {
+      let key = '';
+      let summary = '';
+      let description = '';
+      let url = '';
+      let repository = 'RoboNater/robomate';
+
+      if (item instanceof JiraTaskItem) {
+        key = item.issue.key;
+        summary = item.issue.summary;
+        description = item.issue.description;
+        url = item.issue.url || forgeService.getJiraIssueUrl(item.issue.key);
+      } else if (item instanceof ForgeTaskItem) {
+        key = item.issue.key;
+        summary = item.issue.title;
+        description = item.issue.description;
+        url = item.issue.url;
+      } else {
+        const input = await vscode.window.showInputBox({
+          title: 'Robomate: Create Statement of Work (SOW) Draft',
+          prompt: 'Enter GitHub issue URL, number (e.g. 990 or #990), Jira key (e.g. RTR-4739), or draft name',
+          placeHolder: 'e.g. https://github.com/RoboNater/robomate/issues/990 or 990',
+          ignoreFocusOut: true
+        });
+
+        if (!input || !input.trim()) {
+          return;
+        }
+
+        const trimmed = input.trim();
+        const ghUrlMatch = trimmed.match(/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)/i);
+        const ghNumMatch = trimmed.match(/^#?(\d+)$/);
+        const jiraMatch = trimmed.match(/^[A-Z][A-Z0-9]+-\d+$/i);
+
+        if (ghUrlMatch) {
+          const owner = ghUrlMatch[1];
+          const repo = ghUrlMatch[2];
+          const issueNum = ghUrlMatch[3];
+          key = `#${issueNum}`;
+          url = trimmed;
+          repository = `${owner}/${repo}`;
+          try {
+            const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${issueNum}`, {
+              headers: { 'User-Agent': 'vscode-robomate' },
+              signal: AbortSignal.timeout(4000)
+            });
+            if (res.ok) {
+              const data = (await res.json()) as { title?: string; body?: string };
+              summary = data.title || `Issue ${key}`;
+              description = data.body || '';
+            }
+          } catch {
+            summary = `Issue ${key}`;
+          }
+        } else if (ghNumMatch) {
+          const issueNum = ghNumMatch[1];
+          key = `#${issueNum}`;
+          url = `https://github.com/RoboNater/robomate/issues/${issueNum}`;
+          repository = 'RoboNater/robomate';
+          try {
+            const res = await fetch(`https://api.github.com/repos/RoboNater/robomate/issues/${issueNum}`, {
+              headers: { 'User-Agent': 'vscode-robomate' },
+              signal: AbortSignal.timeout(4000)
+            });
+            if (res.ok) {
+              const data = (await res.json()) as { title?: string; body?: string };
+              summary = data.title || `Issue ${key}`;
+              description = data.body || '';
+            }
+          } catch {
+            summary = `Issue ${key}`;
+          }
+        } else if (jiraMatch) {
+          key = trimmed.toUpperCase();
+          url = forgeService.getJiraIssueUrl(key);
+          summary = `${key} Task`;
+        } else {
+          key = trimmed.replace(/\s+/g, '-');
+          summary = trimmed;
+        }
+      }
+
+      if (!summary) {
+        summary = `Task ${key}`;
+      }
+
+      const safeKey = key.replace(/^[#]/, 'issue-').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || 'C:\\workspace';
+      const filename = `${safeKey}-statement.md`;
+      const fullPath = path.join(ws, filename);
+
+      const content = [
+        `# Statement of Work: ${key} — ${summary}`,
+        ``,
+        `**Issue Key:** [${key}](${url || '#'})  `,
+        `**Repository:** \`${repository}\`  `,
+        `**Base Branch:** \`main\`  `,
+        `**Target Delivery Branch:** \`main\`  `,
+        ``,
+        `## 1. Objective`,
+        ``,
+        summary,
+        ``,
+        `## 2. Scope & Requirements`,
+        ``,
+        description ? description.trim() : `- [ ] Implement required changes\n- [ ] Update tests`,
+        ``,
+        `## 3. Acceptance Criteria`,
+        ``,
+        `- Pass all unit and integration tests`,
+        `- Verification on target environment`,
+        ``
+      ].join('\n');
+
+      try {
+        await fs.promises.writeFile(fullPath, content, 'utf8');
+        taskQueueProvider.refresh();
+
+        const doc = await vscode.workspace.openTextDocument(fullPath);
+        await vscode.window.showTextDocument(doc);
+
+        const selection = await vscode.window.showInformationMessage(
+          `Created SOW draft: ${filename}`,
+          'Open in SOW Launcher'
+        );
+
+        if (selection === 'Open in SOW Launcher') {
+          vscode.commands.executeCommand('robomate.openSowLauncher', {
+            key: safeKey,
+            summary,
+            description,
+            filePath: fullPath,
+            url
+          });
+        }
+      } catch (err: any) {
+        vscode.window.showErrorMessage(`Failed to create SOW draft: ${err.message}`);
+      }
+    }),
+
     vscode.commands.registerCommand('robomate.openSowLauncher', async (item?: any) => {
       let taskData = item;
       if (item instanceof JiraTaskItem) {

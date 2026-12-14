@@ -11,7 +11,7 @@ export class CategoryItem extends vscode.TreeItem {
     public readonly categoryType: 'jira' | 'gitlab' | 'github' | 'drafts'
   ) {
     super(labelText, vscode.TreeItemCollapsibleState.Expanded);
-    this.contextValue = 'categoryItem';
+    this.contextValue = categoryType === 'drafts' ? 'categoryItemDrafts' : 'categoryItem';
     if (categoryType === 'jira') {
       this.iconPath = new vscode.ThemeIcon('list-tree');
     } else if (categoryType === 'gitlab') {

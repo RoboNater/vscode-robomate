@@ -81,7 +81,13 @@ export class SowLauncherPanel {
             break;
           }
           case 'launchTeam': {
-            await this.launchRun(message.config);
+            try {
+              await this.launchRun(message.config);
+              this.panel.webview.postMessage({ type: 'launchStatus', status: 'success' });
+            } catch (err: any) {
+              vscode.window.showErrorMessage(`Failed to launch run: ${err.message}`);
+              this.panel.webview.postMessage({ type: 'launchStatus', status: 'error', message: err.message });
+            }
             break;
           }
         }
@@ -282,13 +288,14 @@ export class SowLauncherPanel {
 
     // Check if corporate robomate-start-run exists
     const pathsConfig = vscode.workspace.getConfiguration('robomate.paths');
-    const checkout = pathsConfig.get<string>('checkoutPath') || 'C:\\workspace\\robomate';
-    const corpStartScript = 'C:\\workspace\\robomate-corp\\bin\\robomate-start-run.cmd';
+    const checkout = (pathsConfig.get<string>('checkoutPath') || 'C:\\workspace\\robomate').replace(/\\/g, '/');
+    const corpStartScript = 'C:/workspace/robomate-corp/bin/robomate-start-run.cmd';
+    const tomlPathNormalized = tomlPath.replace(/\\/g, '/');
     try {
-      await fs.access(corpStartScript);
-      term.sendText(`"${corpStartScript}" --config "${tomlPath}"`);
+      await fs.access('C:\\workspace\\robomate-corp\\bin\\robomate-start-run.cmd');
+      term.sendText(`"${corpStartScript}" --config "${tomlPathNormalized}"`);
     } catch {
-      term.sendText(`uv run --locked --project "${checkout}" python "${path.join(checkout, 'scripts', 'start-run.py')}" --config "${tomlPath}"`);
+      term.sendText(`uv run --locked --project "${checkout}" python "${checkout}/scripts/start-run.py" --config "${tomlPathNormalized}"`);
     }
 
     vscode.window.showInformationMessage(`Started Robomate run for ${issueKey} in Terminal.`);
@@ -560,7 +567,10 @@ export class SowLauncherPanel {
             vscode.postMessage({ type: 'saveToml', config: collectConfig() });
           });
 
-          document.getElementById('launchBtn').addEventListener('click', () => {
+          const launchBtn = document.getElementById('launchBtn');
+          launchBtn.addEventListener('click', () => {
+            launchBtn.disabled = true;
+            launchBtn.textContent = '⏳ Launching Robomate Team...';
             vscode.postMessage({ type: 'launchTeam', config: collectConfig() });
           });
 
@@ -574,6 +584,24 @@ export class SowLauncherPanel {
               currentChecks = msg.checks || [];
               renderEnvChecks(currentChecks);
               updateLaunchButtonAffordance();
+            } else if (msg.type === 'launchStatus') {
+              if (msg.status === 'success') {
+                launchBtn.textContent = '✔ Team Launched! Check Terminal & Mission Control';
+                launchBtn.style.background = '#388a34';
+                setTimeout(() => {
+                  launchBtn.disabled = false;
+                  launchBtn.style.background = '';
+                  updateLaunchButtonAffordance();
+                }, 5000);
+              } else {
+                launchBtn.disabled = false;
+                launchBtn.textContent = '✖ Launch Failed (Check Terminal / Notification)';
+                launchBtn.style.background = '#a80000';
+                setTimeout(() => {
+                  launchBtn.style.background = '';
+                  updateLaunchButtonAffordance();
+                }, 5000);
+              }
             }
           });
 
