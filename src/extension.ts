@@ -11,6 +11,78 @@ import { EnterpriseForgeService } from './forgeService';
 import { CostTrackerService } from './costTracker';
 import { HubEndpoint, OperatorQuestion, RobomateHubClient, discoverLocalHubs } from './hubClient';
 
+async function parseStatementMarkdown(filePath: string): Promise<any> {
+  try {
+    const raw = await fs.promises.readFile(filePath, 'utf8');
+    const filename = path.basename(filePath);
+    let key = filename.replace(/-statement\.md$/i, '');
+    let summary = '';
+    let parentKey = 'N/A';
+    let repository = 'RoboNater/robomate';
+    let baseBranch = 'main';
+    let url = '';
+    let description = '';
+
+    const headerMatch = raw.match(/^#\s+Statement of Work:\s*(?:([^—\n\r]+?)\s*—\s*)?([^\n\r]+)/m);
+    if (headerMatch) {
+      if (headerMatch[1]) key = headerMatch[1].trim();
+      if (headerMatch[2]) summary = headerMatch[2].trim();
+    }
+
+    const keyMatch = raw.match(/\*\*Issue Key:\*\*\s*(?:\[([^\]]+)\]\(([^)]+)\)|([^\n\r]+))/i);
+    if (keyMatch) {
+      if (keyMatch[1]) {
+        key = keyMatch[1].trim();
+        url = keyMatch[2]?.trim() || '';
+      } else if (keyMatch[3]) {
+        key = keyMatch[3].trim();
+      }
+    }
+
+    const repoMatch = raw.match(/\*\*Repository:\*\*\s*`?([^`\n\r]+)`?/i);
+    if (repoMatch) {
+      repository = repoMatch[1].trim();
+    }
+
+    const branchMatch = raw.match(/\*\*Base Branch:\*\*\s*`?([^`\n\r]+)`?/i);
+    if (branchMatch) {
+      baseBranch = branchMatch[1].trim();
+    }
+
+    const parentMatch = raw.match(/\*\*Parent Story:\*\*\s*(?:\[([^\]]+)\]\([^)]+\)|([^\n\r]+))/i);
+    if (parentMatch) {
+      parentKey = (parentMatch[1] || parentMatch[2] || 'N/A').trim();
+    }
+
+    const objMatch = raw.match(/##\s+(?:\d+\.\s*)?Objective\s*\n+([\s\S]*?)(?=\n##\s+|$)/i);
+    if (objMatch && !summary) {
+      summary = objMatch[1].trim().split('\n')[0].replace(/^[-*#\s]+/, '');
+    }
+
+    const criteriaMatch = raw.match(/##\s+(?:\d+\.\s*)?Acceptance Criteria\s*\n+([\s\S]*?)(?=\n##\s+|$)/i);
+    const scopeMatch = raw.match(/##\s+(?:\d+\.\s*)?Scope & Requirements\s*\n+([\s\S]*?)(?=\n##\s+|$)/i);
+
+    if (criteriaMatch && criteriaMatch[1].trim()) {
+      description = criteriaMatch[1].trim();
+    } else if (scopeMatch && scopeMatch[1].trim()) {
+      description = scopeMatch[1].trim();
+    }
+
+    return {
+      key,
+      summary: summary || filename,
+      parentKey,
+      repository,
+      baseBranch,
+      description,
+      url,
+      filePath
+    };
+  } catch {
+    return null;
+  }
+}
+
 let activeStreamingClient: RobomateHubClient | undefined;
 let statusBarItem: vscode.StatusBarItem;
 
@@ -451,11 +523,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           status: item.issue.status,
           url: item.issue.url
         };
+      } else if (item?.filePath) {
+        const parsed = await parseStatementMarkdown(item.filePath);
+        taskData = parsed || item;
       } else if (!taskData) {
         taskData = {
-          key: 'RTR-4739',
-          summary: 'Cockpit Flood Light Mode Selection (BLUE/OFF/WHITE)',
-          url: forgeService.getJiraIssueUrl('RTR-4739')
+          key: 'Draft',
+          summary: 'New Statement of Work',
+          description: '- Pass all unit tests\n- Comply with coding standards',
+          repository: 'RoboNater/robomate',
+          baseBranch: 'main'
         };
       }
       await SowLauncherPanel.createOrShow(context.extensionUri, taskData, activeStreamingClient);

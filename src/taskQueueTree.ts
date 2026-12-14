@@ -78,14 +78,15 @@ export class StatementFileItem extends vscode.TreeItem {
     const filename = path.basename(fileUri.fsPath);
     super(filename, vscode.TreeItemCollapsibleState.None);
     this.contextValue = 'statementFile';
-    this.description = 'Local SOW Draft';
+    const folder = path.basename(path.dirname(fileUri.fsPath));
+    this.description = folder;
     this.tooltip = fileUri.fsPath;
     this.iconPath = new vscode.ThemeIcon('markdown');
 
     this.command = {
       command: 'robomate.openSowLauncher',
       title: 'Prepare Run from File',
-      arguments: [{ key: filename.replace(/-statement\.md$/i, ''), summary: filename, filePath: fileUri.fsPath }]
+      arguments: [{ filePath: fileUri.fsPath }]
     };
   }
 }
