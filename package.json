@@ -288,7 +288,7 @@
         },
         "robomate.agents.orchestrator.model": {
           "type": "string",
-          "default": "claude-3-7-sonnet",
+          "default": "",
           "description": "Model override for Alice (Orchestrator)."
         },
         "robomate.agents.orchestrator.effort": {
@@ -317,7 +317,7 @@
         },
         "robomate.agents.implementer.model": {
           "type": "string",
-          "default": "gpt-5",
+          "default": "",
           "description": "Model override for Bob (Implementer)."
         },
         "robomate.agents.implementer.effort": {
@@ -345,7 +345,7 @@
         },
         "robomate.agents.reviewer.model": {
           "type": "string",
-          "default": "claude-3-7-sonnet",
+          "default": "",
           "description": "Model override for Charlie (Reviewer)."
         },
         "robomate.agents.reviewer.effort": {
@@ -418,7 +418,7 @@
         },
         "robomate.execution.workspaceSetup": {
           "type": "string",
-          "default": "auto",
+          "default": "none",
           "description": "Agent worktree setup mode: 'auto' syncs uv, 'none' disables, or a shell command."
         },
         "robomate.execution.maxResumes": {
@@ -521,7 +521,7 @@
             "codex",
             "opencode"
           ],
-          "default": "claude",
+          "default": "codex",
           "description": "Harness for fresh post-run reviewer."
         },
         "robomate.postRun.model": {
