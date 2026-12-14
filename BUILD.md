@@ -32,27 +32,17 @@ npm install
 
 ---
 
-## 3. Compiling and Bundling
+## 3. Quick One-Command Build & Install
 
-The project uses TypeScript for type checking and `esbuild` for fast production bundling into `dist/extension.js`.
+To compile, bundle, package the `.vsix`, and install it directly into VS Code in a single command:
 
-### Full Production Build
-Runs type-checking followed by esbuild bundling:
 ```bash
-npm run compile
-npm run build
-```
-*(The bundled output will be written to `dist/extension.js`)*.
-
-### Development Watch Mode
-To automatically recompile whenever you edit files in `src/`:
-```bash
-npm run watch
+npm run rebuild
 ```
 
 ---
 
-## 4. Packaging the Extension (`.vsix`)
+## 4. Manual Step-by-Step Build
 
 To generate the standalone `.vsix` installation package, use `@vscode/vsce`:
 
