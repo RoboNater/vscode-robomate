@@ -3,6 +3,7 @@
   "displayName": "Robomate Mission Control",
   "description": "Native visual mission control for Robomate multi-agent software engineering teams.",
   "version": "0.1.0",
+  "license": "MIT",
   "publisher": "robomate",
   "icon": "media/icon.png",
   "engines": {
