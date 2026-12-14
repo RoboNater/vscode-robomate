@@ -79,6 +79,11 @@
         "icon": "$(trash)"
       },
       {
+        "command": "robomate.updateTool",
+        "title": "Robomate: Update Installed Tool",
+        "icon": "$(cloud-download)"
+      },
+      {
         "command": "robomate.refreshHubs",
         "title": "Robomate: Refresh Hubs",
         "icon": "$(refresh)"
@@ -132,19 +137,24 @@
           "group": "navigation@1"
         },
         {
-          "command": "robomate.refreshHubs",
+          "command": "robomate.updateTool",
           "when": "view == robomate.activeHubs",
           "group": "navigation@2"
         },
         {
-          "command": "robomate.openSettings",
+          "command": "robomate.refreshHubs",
           "when": "view == robomate.activeHubs",
           "group": "navigation@3"
         },
         {
-          "command": "robomate.configureTokens",
+          "command": "robomate.openSettings",
           "when": "view == robomate.activeHubs",
           "group": "navigation@4"
+        },
+        {
+          "command": "robomate.configureTokens",
+          "when": "view == robomate.activeHubs",
+          "group": "navigation@5"
         },
         {
           "command": "robomate.openSowLauncher",

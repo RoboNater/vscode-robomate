@@ -230,6 +230,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       });
     }),
 
+    vscode.commands.registerCommand('robomate.updateTool', async () => {
+      const corpInstallScript = 'C:\\workspace\\robomate-corp\\install.sh';
+      let hasCorp = false;
+      try {
+        await fs.promises.access(corpInstallScript);
+        hasCorp = true;
+      } catch {
+        hasCorp = false;
+      }
+
+      const pathsConfig = vscode.workspace.getConfiguration('robomate.paths');
+      const checkout = pathsConfig.get<string>('checkoutPath') || 'C:\\workspace\\robomate';
+
+      const term = vscode.window.createTerminal('Robomate Update');
+      term.show();
+
+      if (hasCorp) {
+        vscode.window.showInformationMessage('Updating Robomate via corporate install.sh...');
+        term.sendText(`bash "${corpInstallScript}"`);
+      } else {
+        vscode.window.showInformationMessage('Updating Robomate via git pull and uv sync...');
+        term.sendText(`git -C "${checkout}" pull && uv sync --locked --all-packages --compile-bytecode --project "${checkout}" && python "${path.join(checkout, 'scripts', 'install-tool.py')}" --repository "${checkout}" --ref main`);
+      }
+    }),
+
     vscode.commands.registerCommand('robomate.refreshHubs', async () => {
       activeHubsProvider.refresh();
       taskQueueProvider.refresh();
