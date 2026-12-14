@@ -586,6 +586,7 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "build": "node build.mjs",
+    "package": "vsce package --allow-missing-repository",
     "test": "node ./dist/test/runTest.js"
   },
   "devDependencies": {
