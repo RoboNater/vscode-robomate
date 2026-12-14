@@ -588,7 +588,8 @@
     "watch": "tsc -watch -p ./",
     "build": "node build.mjs",
     "package": "vsce package --allow-missing-repository",
-    "rebuild": "npm run compile && npm run build && npx @vscode/vsce package --allow-missing-repository && code --install-extension vscode-robomate-0.1.0.vsix --force",
+    "install-ext": "node -e \"require('child_process').execSync('code --install-extension vscode-robomate-0.1.0.vsix --force', { stdio: 'inherit', env: { ...process.env, NODE_OPTIONS: '--no-deprecation' } })\"",
+    "rebuild": "npm run compile && npm run build && npx @vscode/vsce package --allow-missing-repository && npm run install-ext",
     "test": "node ./dist/test/runTest.js"
   },
   "devDependencies": {

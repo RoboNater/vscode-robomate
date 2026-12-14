@@ -74,7 +74,12 @@ npm run watch
 Install or update the `.vsix` directly into your running VS Code environment:
 
 ```bash
-code --install-extension vscode-robomate-0.1.0.vsix --force
+npm run install-ext
+```
+
+Or manually:
+```bash
+NODE_OPTIONS="--no-deprecation" code --install-extension vscode-robomate-0.1.0.vsix --force
 ```
 
 Then reload VS Code to activate the changes:
