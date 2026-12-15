@@ -27,8 +27,9 @@ async function parseStatementMarkdown(filePath: string): Promise<any> {
     let key = filename.replace(/-statement\.md$/i, '');
     let summary = '';
     let parentKey = 'N/A';
-    let repository = 'RoboNater/robomate';
-    let baseBranch = 'main';
+    let repository = 'https://github.com/ghcaveman/robomate';
+    let baseBranch = 'I990_WindowsUpgradeFix';
+    let account = 'ghcaveman';
     let url = '';
     let description = '';
 
@@ -58,6 +59,11 @@ async function parseStatementMarkdown(filePath: string): Promise<any> {
       baseBranch = branchMatch[1].trim();
     }
 
+    const accountMatch = raw.match(/\*\*(?:Account|Forge User):\*\*\s*`?([^`\n\r]+)`?/i);
+    if (accountMatch) {
+      account = accountMatch[1].trim();
+    }
+
     const parentMatch = raw.match(/\*\*Parent Story:\*\*\s*(?:\[([^\]]+)\]\([^)]+\)|([^\n\r]+))/i);
     if (parentMatch) {
       parentKey = (parentMatch[1] || parentMatch[2] || 'N/A').trim();
@@ -83,6 +89,7 @@ async function parseStatementMarkdown(filePath: string): Promise<any> {
       parentKey,
       repository,
       baseBranch,
+      account,
       description,
       url,
       filePath
@@ -523,14 +530,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('robomate.openSowLauncher', async (item?: any) => {
       let taskData = item;
       if (item instanceof JiraTaskItem) {
-        taskData = item.issue;
+        taskData = {
+          key: item.issue.key,
+          summary: item.issue.summary,
+          description: item.issue.description,
+          status: item.issue.status,
+          url: item.issue.url,
+          parentKey: item.issue.parentKey,
+          repository: 'https://gitlab.us.lmco.com/rotary-systems-portfolio/blackhawk/blackhawk_ownship.git',
+          baseBranch: 'main-embedded',
+          account: process.env.USERNAME || 'e134978',
+          forge: 'gitlab'
+        };
       } else if (item instanceof ForgeTaskItem) {
+        const isGl = item.issue.forge === 'gitlab';
         taskData = {
           key: item.issue.key,
           summary: item.issue.title,
           description: item.issue.description,
           status: item.issue.status,
-          url: item.issue.url
+          url: item.issue.url,
+          repository: isGl
+            ? 'https://gitlab.us.lmco.com/rotary-systems-portfolio/blackhawk/blackhawk_ownship.git'
+            : 'https://github.com/ghcaveman/robomate',
+          baseBranch: isGl ? 'main-embedded' : 'I990_WindowsUpgradeFix',
+          account: isGl ? (process.env.USERNAME || 'e134978') : 'ghcaveman',
+          forge: item.issue.forge
         };
       } else if (item?.filePath) {
         const parsed = await parseStatementMarkdown(item.filePath);
@@ -540,8 +565,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           key: 'Draft',
           summary: 'New Statement of Work',
           description: '- Pass all unit tests\n- Comply with coding standards',
-          repository: 'RoboNater/robomate',
-          baseBranch: 'main'
+          repository: 'https://github.com/ghcaveman/robomate',
+          baseBranch: 'I990_WindowsUpgradeFix',
+          account: 'ghcaveman',
+          forge: 'github'
         };
       }
       await SowLauncherPanel.createOrShow(context.extensionUri, taskData, activeStreamingClient);
